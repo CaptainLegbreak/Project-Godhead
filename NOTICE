@@ -1,0 +1,19 @@
+Godhead — NOTICE
+
+The MIT license in LICENSE covers ONLY the original code, tools, specifications,
+and documentation authored for this project.
+
+This project is NOT affiliated with, endorsed by, or associated with ZeniMax
+Online Studios or Bethesda Softworks. "The Elder Scrolls Online" and all related
+game code, binaries, art, audio, data tables, and other assets are the property
+of their respective owners and are NOT included in this repository.
+
+Godhead ships tools and clean-room analysis only. It contains no game client,
+no game assets, and no extracted depot data. To use the asset/data tools you must
+supply your own, lawfully obtained copy of the game client; all game-derived data
+is produced locally, on your machine, from the copy you own, and is not
+redistributed by this project.
+
+This is interoperability and preservation work on software the user owns. Nothing
+here connects to, interferes with, or is intended for use against the live
+service.

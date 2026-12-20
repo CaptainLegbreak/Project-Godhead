@@ -10,6 +10,27 @@ here connects to or interferes with the live service.
 > remaining work is validating the channel against the real client and then
 > building out the message/world layer. See [`docs/status.md`](docs/status.md).
 
+## Bring your own client
+
+Godhead ships **tools, server code, and clean-room specifications — nothing else**.
+It contains **no game client, no game assets, and no extracted depot data**. To use
+any of the asset/data tooling you must supply your own, lawfully obtained copy of
+The Elder Scrolls Online; everything game-derived is produced **locally, on your
+machine, from the copy you own**, and is never redistributed here.
+
+This is the same model established WoW server projects use (ship the extractors and
+the server, never the copyrighted data). Concretely:
+
+- The repo ships `tools/` (archive/table decoders), `server/` (the local servers and
+  clean-room crypto), `docs/` (format and protocol specs), and content-free metadata
+  in `data/` (table structure catalog; the public `EVENT_*` API taxonomy).
+- **You provide** the ESO client and its depot. `scripts/setup_local_build.ps1`
+  provisions a frozen, offline build *from your own install* (see `scripts/README.md`).
+- Any asset/table strings referenced in the docs are **regenerated from your client**
+  with the `tools/` commands — see `data/README.md`. They are not committed.
+
+Not affiliated with or endorsed by ZeniMax Online Studios / Bethesda. See `NOTICE`.
+
 ## Layout
 
 | Path | What it is |

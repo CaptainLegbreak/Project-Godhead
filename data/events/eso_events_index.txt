@@ -1,4 +1,6 @@
-ESO client EVENT taxonomy — extracted from decrypted memory dump
+ESO client EVENT taxonomy — the client's public EVENT_* API surface
+(the same names ZeniMax publishes in ESOUIDocumentation.txt for addon authors),
+grouped and counted here. Public API names, not depot/asset content.
 Total events: 1780
 
 [LOGIN] 13 events

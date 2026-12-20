@@ -264,9 +264,7 @@
     "flags": "0x00000061",
     "id_range": "2-20724",
     "avg_record_size": 369,
-    "sample_strings": [
-      "FX_COM"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -302,12 +300,7 @@
     "flags": "0x0000002e",
     "id_range": "6-13465",
     "avg_record_size": 98,
-    "sample_strings": [
-      "m_gather01",
-      "c_stagger",
-      "c_attackauto03",
-      "c_attackquick01"
-    ],
+    "sample_strings": [],
     "has_floats": false,
     "label": "Animations (c_attack, m_gather, e_transform...)"
   },
@@ -320,12 +313,7 @@
     "flags": "0x00000030",
     "id_range": "1-304",
     "avg_record_size": 256,
-    "sample_strings": [
-      "mshBn_weapon_R",
-      "FX_Hand_R",
-      "FX_Hand_L",
-      "FX_COM"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -337,10 +325,7 @@
     "flags": "0x00000036",
     "id_range": "1-4218",
     "avg_record_size": 321,
-    "sample_strings": [
-      "FX_Hand_R",
-      "FX_COM"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -364,13 +349,7 @@
     "flags": "0x0000001b",
     "id_range": "1-2139",
     "avg_record_size": 382,
-    "sample_strings": [
-      "FX_Cape02",
-      "Fx_Swoosh1",
-      "?\u0000\tFX_Cape02\u0000\u0000\tFX_Cape03",
-      "Fx_Swoosh2",
-      "FX_Cape03"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -382,13 +361,7 @@
     "flags": "0x0000003b",
     "id_range": "2-1288",
     "avg_record_size": 11386,
-    "sample_strings": [
-      "c_attackauto02",
-      "c_knockeduploop",
-      "qQxQwARjMDTYw/DFMzwOmjHn7WGYgQEA0ccPGA==\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001",
-      "c_turnright",
-      "c_walk"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -400,9 +373,7 @@
     "flags": "0x0000001b",
     "id_range": "2-870",
     "avg_record_size": 457,
-    "sample_strings": [
-      "Giantbat"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -594,10 +565,7 @@
     "flags": "0x00000049",
     "id_range": "5-1507",
     "avg_record_size": 56,
-    "sample_strings": [
-      "Instance_VaultsOfMadness",
-      "Instance_Volenfell"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -645,11 +613,7 @@
     "flags": "0x00000013",
     "id_range": "33-6738",
     "avg_record_size": 72,
-    "sample_strings": [
-      "Witchlight_A_Basic",
-      "ESO_Witchlight",
-      "Rubble"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -661,10 +625,7 @@
     "flags": "0x00000006",
     "id_range": "655360-197662822",
     "avg_record_size": 224,
-    "sample_strings": [
-      "AQAABMAAAB4nPv/fxSMglEwCoYvAAC5vt9Z\u0000dwn\u001f\u0000\u0000\u0000\u0005",
-      "5AQAABMAAAB4nPv/fxSMglEwCoYvAAC5vt9Z"
-    ],
+    "sample_strings": [],
     "has_floats": true,
     "label": "Double-compressed data (base64\u2192zlib)"
   },
@@ -713,10 +674,7 @@
     "flags": "0x0000002d",
     "id_range": "1-2941",
     "avg_record_size": 128,
-    "sample_strings": [
-      "alikr/volenfell_base",
-      "reapersmarch/rawlkhatemple_base"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -776,13 +734,7 @@
     "flags": "0x0000000b",
     "id_range": "20-337",
     "avg_record_size": 57,
-    "sample_strings": [
-      "c_death",
-      "c_run_02",
-      "c_deathloop",
-      "c_run",
-      "l_walkinjured"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -962,13 +914,7 @@
     "flags": "0x00000006",
     "id_range": "1-11465",
     "avg_record_size": 59,
-    "sample_strings": [
-      "SFN_LoriaselRoom01",
-      "Test001",
-      "SFN_LoriaselHall02",
-      "Test002",
-      "Test003"
-    ],
+    "sample_strings": [],
     "has_floats": true,
     "label": "Zones/Interiors (BoneVaults, Loriasel, Library...)"
   },
@@ -981,13 +927,7 @@
     "flags": "0x00000021",
     "id_range": "2-235",
     "avg_record_size": 172,
-    "sample_strings": [
-      "fx_node01",
-      "fx_node",
-      "fx_node03",
-      "fx_node02",
-      "MoveForward"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -1059,13 +999,7 @@
     "flags": "0x00000044",
     "id_range": "1-13250",
     "avg_record_size": 528,
-    "sample_strings": [
-      "e_lookright",
-      "e_lookleft",
-      "\u0000\u0012e_bru",
-      "\u0000\u000be_lookrigh",
-      "\u0000\fe_wring"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -1149,10 +1083,7 @@
     "flags": "0x00000016",
     "id_range": "1-12042",
     "avg_record_size": 299,
-    "sample_strings": [
-      "e_gesture004",
-      "e_cheer03"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -1164,11 +1095,7 @@
     "flags": "0x00000002",
     "id_range": "1-33",
     "avg_record_size": 13,
-    "sample_strings": [
-      "Monkey",
-      "RH\u0000\u0006Zomb",
-      "Zombie"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -1192,12 +1119,7 @@
     "flags": "0x0000000c",
     "id_range": "1-915",
     "avg_record_size": 42,
-    "sample_strings": [
-      "FX_Node03",
-      "FX_Node02",
-      "Fx_Node01",
-      "FX_COM"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -1209,13 +1131,7 @@
     "flags": "0x00000024",
     "id_range": "2-8957",
     "avg_record_size": 199,
-    "sample_strings": [
-      "1start\u0000\u0000\u0012c_attackleap01loop\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0011c_attackleap",
-      "c_attackauto03a",
-      "c_attackauto04a",
-      "c_attackauto03d",
-      "c_attackauto03b"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -1455,13 +1371,7 @@
     "flags": "0x00000057",
     "id_range": "1-1",
     "avg_record_size": 15239,
-    "sample_strings": [
-      "aponDockBackC_L\u0000\u0002\u0000\u0000\u0000\u0000\u0000\u0018mshHlpr_weaponDockBack_R\u0000\u0002\u0000\u0000\u0000\u0001\u0000\u0019mshHlpr_weaponDockBackB_R\u0000\u0002\u0000\u0000\u0000\u0002\u0000\u0019mshHlpr_weapo",
-      "eaponDockBack_L\u0000\u0001\u0000\u0000\u0000\u0001\u0000\u0019mshHlpr_weaponDockBackB_L\u0000\u0001\u0000\u0000\u0000\u0002\u0000\u0019mshHlpr_weaponDockBackC_L\u0000\u0002\u0000\u0000\u0000\u0000\u0000\u0018mshHlpr_weaponDockBack_R\u0000\u0002\u0000\u0000\u0000\u0001",
-      "ponDockBackB_L\u0000\u0001\u0000\u0000\u0000\u0002\u0000\u0019mshHlpr_weaponDockBackC_L\u0000\u0002\u0000\u0000\u0000\u0000\u0000\u0018mshHlpr_weaponDockBack_R\u0000\u0002\u0000\u0000\u0000\u0001\u0000\u0019mshHlpr_we",
-      "hHlpr_weaponDockBackC_L\u0000\u0002\u0000\u0000\u0000\u0000\u0000\u0018mshHlpr_weaponDockBack_R\u0000\u0002\u0000\u0000\u0000\u0001\u0000\u0019mshHlpr_weaponDockBackB_R\u0000\u0002\u0000\u0000\u0000\u0002\u0000\u0019mshHlpr_weaponDockB",
-      "DockBackB_L\u0000\u0001\u0000\u0000\u0000\u0002\u0000\u0019mshHlpr_weaponDockBackC_L\u0000\u0002\u0000\u0000\u0000\u0000\u0000\u0018mshHlpr_weaponDockBack_R\u0000\u0002\u0000\u0000\u0000\u0001\u0000\u0019mshHlpr_weaponDockBackB_R"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -1557,11 +1467,7 @@
     "flags": "0x00000034",
     "id_range": "2-3192",
     "avg_record_size": 560,
-    "sample_strings": [
-      "FX_Hand_R",
-      "FX_Hand_L",
-      "FX_COM"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -1597,13 +1503,7 @@
     "flags": "0x00000007",
     "id_range": "1-4",
     "avg_record_size": 500,
-    "sample_strings": [
-      "erdaggerfall\u0000\u0000!bannerdaggerfallninetyninepercent\u0000\u0000\u001cbannerdaggerfallthreequarter\u0000\u0000\u0014bannerdaggerfallhalf\u0000\u0000\u0017banne",
-      "banneraldmeri",
-      "nnerdaggerfall\u0000\u0000!bannerdaggerfallninetyninepercent\u0000\u0000\u001cbannerdaggerfallthreequarter\u0000\u0000\u0014bannerdaggerf",
-      "bannerdaggerfall",
-      "nneraldmerininetyninepercent\u0000\u0000\u0019banneraldmerithreequarter\u0000\u0000\u0011banneraldmerihalf\u0000\u0000\u0014banneraldmeriquart"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -1711,13 +1611,7 @@
     "flags": "0x00000001",
     "id_range": "4-6509",
     "avg_record_size": 120,
-    "sample_strings": [
-      "pkzZ9qdPeNjxw9kc11fbCPf+tpWFsiecOir7ayZM20VgGyRdcft1",
-      "iiXMhiVsB2TvkWoHmnLG1B7JFgeJAs2wtkcQdkMQdoXaBxPmQ2AJIbCckNgCH7Dqh\u0000Q%:v\u0000xI",
-      "XAAAAHic42ZgYOAB4pkzZ9qdPeNjxw9kc11fbCPf+tpWFsiecOir7ayZM20VgGyRd",
-      "ic42ZgYOAB4pkzZ9qdPeNjxw9kc11fbCPf+tpWFsiecOir7ayZM20VgGyRdcft1rkn2sojiS",
-      "AHic42ZgYOAB4pkzZ9qdPeNjxw9kc11fbCPf+tpWFsiecOir7ayZM20VgGyRdcft1"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -1982,13 +1876,7 @@
     "flags": "0x00000005",
     "id_range": "1-1795",
     "avg_record_size": 224,
-    "sample_strings": [
-      "ARAAAAHicY2JgYLB34mfgBdIe8amVqfE+uYnFJalFQD4DMwMKaAAR+ULMu0F6YHwQ",
-      "amVqfE+uYnFJalFQD4DMwMKaAAR+ULMu0F6YHwQEGBosEeSt0YYFkTQM",
-      "CkAAACkAAAARAAAAHicY2JgYLB34mfgBdIe8amVqfE+uYnFJalFQD4DMwMKaAAR+U",
-      "YLB34mfgBdIe8amVqfE+uYnFJalFDFDADKWvLy6wZ2BogGIGJHaDPQcQi6xrh/MRhgWRZ9gOuVYkMQCx6h7t\u0000\u0000\u0000\u0000?Q\u0011\u0019Y\u0000\u0000\u0000\u0002\u0000\u0000\u0000\u0002",
-      "AAACkAAAARAAAAHicY2JgYLB34mfgBdIe8amVqfE+uYnFJalFQD4DMwMKaAAR+ULMu0F6YHwQEGBosEeSt0YYFkTQMGsChgEtAwDhXRQT"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -2036,13 +1924,7 @@
     "flags": "0x0000000b",
     "id_range": "1-36",
     "avg_record_size": 318,
-    "sample_strings": [
-      "YellowS",
-      "HPinteract",
-      "IMP_KEP_WallLeft001v2",
-      "\u0000\u0017IMP_KE",
-      "IMP_KEP_WallLeft001"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -2066,10 +1948,7 @@
     "flags": "0x00000004",
     "id_range": "1-32",
     "avg_record_size": 134,
-    "sample_strings": [
-      "Video/Summerset_Opener.bik",
-      "Video/Morrowind_Opener.bik"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -2117,9 +1996,7 @@
     "flags": "0x00000025",
     "id_range": "1-7583",
     "avg_record_size": 269,
-    "sample_strings": [
-      "FX_COM"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -2155,13 +2032,7 @@
     "flags": "0x00000018",
     "id_range": "1-968",
     "avg_record_size": 126,
-    "sample_strings": [
-      "\u0000\u0013e_wavewan",
-      "e_wavewandend_emo",
-      "e_wavewandstart_emo",
-      "e_torch_idle",
-      "e_wavewandloop_emo"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -2197,9 +2068,7 @@
     "flags": "0x0000000d",
     "id_range": "4-323",
     "avg_record_size": 57,
-    "sample_strings": [
-      "RemoveProp"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -2247,9 +2116,7 @@
     "flags": "0x00000024",
     "id_range": "1-1",
     "avg_record_size": 247,
-    "sample_strings": [
-      "mshBn_saddle"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -2513,12 +2380,7 @@
     "flags": "0x00000028",
     "id_range": "1-1",
     "avg_record_size": 3804,
-    "sample_strings": [
-      "BOLD_FONT)\u0000\u0000\u0016$(GAMEPAD_MEDIUM_FONT)\u0000\u0000\u0000\u0000\u0004",
-      "(BOLD_FONT)\u0000\u0000\u0016$(GAMEPAD_MEDIUM_FONT)",
-      "$(GAMEPAD_MEDIUM_FONT)",
-      "$(BOLD_FONT)"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -2578,11 +2440,7 @@
     "flags": "0x00000009",
     "id_range": "10-82",
     "avg_record_size": 560,
-    "sample_strings": [
-      "Provisioner_Stew",
-      "Provisioner_Meat",
-      "Provisioner_Bread"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -2978,13 +2836,7 @@
     "flags": "0x00000001",
     "id_range": "1-1",
     "avg_record_size": 605,
-    "sample_strings": [
-      "n_cheek_mid_R\u0000\u0000\u0011mshBn_cheek_mid_L\u0000\u0000\u0012mshBn_oring_up_1_R\u0000\u0000\u0012mshBn_ori",
-      "ide_R\u0000\u0000\u0012mshBn_cheek_side_L\u0000\u0000\u0011mshBn_cheek_mid_R\u0000\u0000\u0011mshBn_cheek_mid_L\u0000\u0000\u0012mshBn_oring_up_1_R\u0000\u0000\u0012mshBn_oring_up_1_L\u0000\u0000\u0010mshB",
-      "L\u0000\u0000\u0012mshBn_cheek_side_R\u0000\u0000\u0012mshBn_cheek_side_L\u0000\u0000\u0011mshBn_cheek_mid_R\u0000\u0000\u0011mshBn_cheek_mid_L\u0000\u0000\u0012mshBn_ori",
-      "frnt_L\u0000\u0000\u0012mshBn_cheek_side_R\u0000\u0000\u0012mshBn_cheek_side_L\u0000\u0000\u0011mshBn_cheek_mid_R\u0000\u0000\u0011mshBn_cheek_mid_L\u0000\u0000\u0012mshB",
-      "_R\u0000\u0000\u0012mshBn_cheek_frnt_L\u0000\u0000\u0012mshBn_cheek_side_R\u0000\u0000\u0012mshBn_cheek_side_L\u0000\u0000\u0011mshBn_cheek_mid_R\u0000\u0000\u0011mshBn_cheek_mid_L\u0000\u0000\u0012mshBn_or"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -3044,13 +2896,7 @@
     "flags": "0x00000008",
     "id_range": "1-181",
     "avg_record_size": 27,
-    "sample_strings": [
-      "QUESTMQ3",
-      "QUESTMQ4",
-      "QUESTMQ55",
-      "QUESTMQ5",
-      "QUESTMQ2"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -3350,9 +3196,7 @@
     "flags": "0x00000014",
     "id_range": "1-1",
     "avg_record_size": 4174,
-    "sample_strings": [
-      "$(GAMEPAD_BOLD_FONT)"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -3485,13 +3329,7 @@
     "flags": "0x00000011",
     "id_range": "1-169",
     "avg_record_size": 399,
-    "sample_strings": [
-      "E_Assassination_01_LS_DeathLoop",
-      "ssassination_01_MM_Player\u0000\u0000\u001cE_Assassination_01_MM_Target\u0000\u0000\u001fE_Assa",
-      "ssassination_01_SL_Player\u0000\u0000\u001cE_Assassination_01_SL_Target\u0000\u0000\u001fE_Assa",
-      "E_Assassination_01_SL_Player",
-      "E_Assassination_01_LS_Target"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -3563,9 +3401,7 @@
     "flags": "0x00000004",
     "id_range": "1-45",
     "avg_record_size": 76,
-    "sample_strings": [
-      "c_drink"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -3589,12 +3425,7 @@
     "flags": "0x00000003",
     "id_range": "2-198",
     "avg_record_size": 1084,
-    "sample_strings": [
-      "- Rank D w/ Sword and Shield\u0000\u0000\u0000\u0002",
-      "Heavy - Rank D w/ Sword and Shie",
-      "Rank D w/ Sword and Shield\u0000\u0000\u0000\u0002\u0018",
-      "Breton Heavy - Rank D w/ Sword and Shield"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -3606,13 +3437,7 @@
     "flags": "0x00000001",
     "id_range": "1-21",
     "avg_record_size": 118,
-    "sample_strings": [
-      "_Assassination_02_SM_Player\u0000\u0000\u001cE_Assassination_02_SM_Target\u0000\u0000\u001fE_Assass",
-      "_MM_Player\u0000\u0000\u001cE_Assassination_04_MM_Target\u0000\u0000\u001fE_Assass",
-      "M_Player\u0000\u0000\u001cE_Assassination_02_MM_Target\u0000\u0000\u001fE_Assassination_02_MM_DeathLoop\u0000\u0000\u001cE",
-      "E_Assassination_02_LS_Player",
-      "E_Assassination_02_MM_Target"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -3624,13 +3449,7 @@
     "flags": "0x00000006",
     "id_range": "1-19",
     "avg_record_size": 84,
-    "sample_strings": [
-      "fx_head",
-      "fx_dynamic_d",
-      "fx_dynamic_b",
-      "fx_dynamic_l",
-      "fx_dynamic_a"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -3690,13 +3509,7 @@
     "flags": "0x00000002",
     "id_range": "1-159",
     "avg_record_size": 632,
-    "sample_strings": [
-      "l_rearup_ThrowJack",
-      "l_mount_on_03",
-      "l_mount_on",
-      "l_mount_on_HJ",
-      "l_rearup"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -3949,12 +3762,7 @@
     "flags": "0x00000009",
     "id_range": "1-153",
     "avg_record_size": 94,
-    "sample_strings": [
-      "AT_turretBase",
-      "mshCtrl_bodyShoulderLink_R",
-      "mshCtrl_bodyShoulderLink_L",
-      "AT_baseLegBackR"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -4014,10 +3822,7 @@
     "flags": "0x00000003",
     "id_range": "1-5",
     "avg_record_size": 571,
-    "sample_strings": [
-      "all NPCs and in all realms",
-      "for all NPCs and in all realms"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -4077,13 +3882,7 @@
     "flags": "0x00000003",
     "id_range": "3-154",
     "avg_record_size": 105,
-    "sample_strings": [
-      "\u0000\u0000\fmshCtrl_body\u0000\u0000\u0000`@\u0000\u0000\fmshCtrl_body\u0000\u0000\u0010mshBn_thigh",
-      "mshBn_thighTop_L",
-      "ikTip_leg_a_r",
-      "mshBn_leg04_a_l",
-      "mshCtrl_body"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -4431,9 +4230,7 @@
     "flags": "0x0000001b",
     "id_range": "18-17546",
     "avg_record_size": 303,
-    "sample_strings": [
-      "FX_COM"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -4505,13 +4302,7 @@
     "flags": "0x00000001",
     "id_range": "1-131",
     "avg_record_size": 93,
-    "sample_strings": [
-      "-2adef79c3ddd\u0000\u0000$e400c5af-6057-4084-9538-f8991ec838",
-      "f-7491-40bf-a382-2adef79c3ddd\u0000\u0000$e400c5af-6057-4084-9",
-      "bf-a382-2adef79c3ddd\u0000\u0000$e400c5af-6057-4084-9538-f",
-      "store/product/eso_morrowind_edition_ce?utm_sour",
-      "e/product/morrowind_dl_upgrade\u0000\u0000\u001dhttp://eso.dmm.com/store/#all\u0000\u0000\u0000\u0000\u0000\u0000chttp://store.steampowered.com/app/582880/?utm"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -4607,13 +4398,7 @@
     "flags": "0x00000009",
     "id_range": "1-81",
     "avg_record_size": 335,
-    "sample_strings": [
-      "_C_A_Idle_Aim_CR\u0000\u0000\u0013ADD_C_A_Idle_Aim_CL\u0000\u0000\u0013ADD_C_A_Idle_Aim_UR\u0000\u0000\u0013ADD_C",
-      "R\u0000\u0000\u0013ADD_C_A_Idle_Aim_CL\u0000\u0000\u0013ADD_C_A_Idle_Aim_UR\u0000\u0000\u0013ADD_C_A_Idle_Aim_DR",
-      "_MQ1Perch_Aim_DR\u0000\u0000\u0017ADD_E_A_MQ1Perch_Aim_DL\u0000\u0000\u0017ADD_E_A_MQ1Perch_Aim",
-      "ADD_C_A_Idle_Aim_UC",
-      "MQ1Perch_Aim_CL\u0000\u0000\u0017ADD_E_A_MQ1Perch_Aim_UR\u0000\u0000\u0017ADD_E_A_MQ1Perch_Aim_DR\u0000\u0000\u0017ADD_E_A_MQ1Perch_Aim_DL"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -4974,9 +4759,7 @@
     "flags": "0x00000005",
     "id_range": "1-1",
     "avg_record_size": 1813,
-    "sample_strings": [
-      "ZoneStoryQuest"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -5216,9 +4999,7 @@
     "flags": "0x00000001",
     "id_range": "2-45",
     "avg_record_size": 8,
-    "sample_strings": [
-      "bONx"
-    ],
+    "sample_strings": [],
     "has_floats": false
   },
   {
@@ -5746,13 +5527,7 @@
     "flags": "0x00000001",
     "id_range": "1-11",
     "avg_record_size": 170,
-    "sample_strings": [
-      "(HANDWRITTEN_FONT)\u0000\u001e\u0000\u0000\u0000\u0000\u0000\u0013$(HANDWRIT",
-      "(ANTIQUE_FONT)\u0000\u0014\u0000\u0000\u0000\u0000\u0000\u000f$(ANTIQUE_FONT",
-      "(ANTIQUE_FONT)\u0000\u001e\u0000\u0000\u0000\u0000\u0000\u000f$(ANTIQUE_FONT",
-      "HANDWRITTEN_FONT)\u0000\u001e\u0000\u0000\u0000\u0000\u0000\u0013$(HANDWRITTEN_F",
-      "(HANDWRITTEN_FONT)\u0000(\u0000\u0000\u0000\u0000\u0000\u0013$(HANDWRIT"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
@@ -5788,13 +5563,7 @@
     "flags": "0x00000003",
     "id_range": "1-9",
     "avg_record_size": 121,
-    "sample_strings": [
-      "abd957fb8f284f7a9cd39b80a95ba651",
-      "OMEANDBONUSES\u0000\u0000\f9NMQ1Z717ZF2\u0000\u0000 abd957fb8f284f7a9cd39b80a95ba651\u0000\u0000\u0003668\u0000\u0000\u0015bam_season0t",
-      "a14556b28d49a381130d46\u0000\u0000\u0003673\u0000\u0000\u0013bam_season1tomeon",
-      "S\u0000\u0000\f9NMQ1Z717ZF2\u0000\u0000 abd957fb8f284f7a9cd39b80a95ba651\u0000\u0000\u0003668\u0000\u0000\u0015bam_seaso",
-      "EASON0000000000\u0000\u0000\f9PHV7CG3JKFD\u0000\u0000 91687d679d7e456b9712ec4720e4275a\u0000\u0000\u0003670\u0000\u0000\u0013bam_seaso"
-    ],
+    "sample_strings": [],
     "has_floats": true
   },
   {
