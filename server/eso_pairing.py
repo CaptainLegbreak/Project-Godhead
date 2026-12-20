@@ -161,7 +161,8 @@ def env_hint(win, ckey3_wire, eph_enc_block):
 # ── handshake dump (written by the server per connection; read here offline) ──────────
 
 def load_dump(path):
-    d = json.load(open(path))
+    with open(path) as f:
+        d = json.load(f)
     if d.get('format') != DUMP_FORMAT:
         raise ValueError(f'{path}: unsupported dump format {d.get("format")!r}')
     return {

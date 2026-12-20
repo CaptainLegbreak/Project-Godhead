@@ -134,7 +134,8 @@ class FakeClient:
 
 
 def load_static_pub(path):
-    return int(json.load(open(path))['pub'], 16)
+    with open(path) as f:
+        return int(json.load(f)['pub'], 16)
 
 
 def main(argv=None):

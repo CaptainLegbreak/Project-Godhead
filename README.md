@@ -46,7 +46,8 @@ Not affiliated with or endorsed by ZeniMax Online Studios / Bethesda. See `NOTIC
 | `tools/ingest_plaintext.py` | Turns a decrypted-channel capture into a message/opcode catalog. |
 | `tools/eso_replace_pubkey.py` | Points the client at a server-static key the local server holds. |
 | `tools/fake_client.py` | Stand-in client for testing the game server without the game. |
-| `scripts/` | One-click local test harness (`AUTO_RUN.bat`). |
+| `scripts/` | One-click local test harness (`AUTO_RUN.bat`), run straight from the checkout. |
+| `tests/` | Self-test runner + end-to-end server tests (`python -m unittest discover -s tests`). |
 | `data/` | Decoded table catalog (475 pairs), the client event taxonomy, and sample decodes. |
 | `docs/` | Archive format, wire protocol, channel crypto, record schema, architecture, status. |
 
@@ -73,6 +74,18 @@ python3 tools/eso_dump.py search "attack"    # search strings across tables
 
 The local servers and the one-click live test are documented in
 [`server/README.md`](server/README.md) and [`scripts/README.md`](scripts/README.md).
+
+## Tests
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+Runs every module's self-test (NIST vectors, the envelope vector, simulated pairings)
+and end-to-end tests that start the game server and drive it with
+`tools/fake_client.py`: handshake, pairing auto-detect, message reassembly, `KeyEnc`
+replies. Needs no game client or game data. GitHub Actions runs it on Linux and
+Windows for every push.
 
 ## Dependencies
 

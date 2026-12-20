@@ -25,7 +25,7 @@ client you own. They serve local data and connect to nothing.
   `ESO_CKEY_MAP`, and the `0x08` ephemeral blocks / env `ESO_EPH_BLOCKS`). If the
   first frame does not decrypt, the server **finds the pairing itself**
   (`eso_pairing.py`), switches to it, and saves it to `pairing_detected.json` for the
-  next run (env vars override it; `ESO_AUTODETECT=0` turns the search off). Every
+  next run (env vars override it; `ESO_AUTODETECT=0` turns the search off; `ESO_GAME_PORT` changes the port). Every
   connection writes `captures/v2_<ts>_handshake.json` for offline re-analysis. The full static-key path
   needs the client pointed at a server-static public key you hold
   (`../tools/eso_replace_pubkey.py`). Pure stdlib; offline; contacts nothing.

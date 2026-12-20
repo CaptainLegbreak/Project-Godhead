@@ -8,16 +8,19 @@ basis is in `../docs/channel-crypto.md`.
 
 ## Layout on the test machine
 
-The bats expect every `.py` they call to sit **in one folder** alongside them
-(the server and tool scripts use same-dir imports, so a flat copy works with no
-`PYTHONPATH`). Copy these into that folder:
+Run `scripts\AUTO_RUN.bat` **straight from your repo checkout**: it finds `server\`
+and `tools\` next to `scripts\`, so there is nothing to copy and a `git pull` is all an
+update takes. Put your local TLS material in `server\` (all gitignored):
 
-- `server/eso_crypto.py`, `server/eso_gameserver.py`, `server/eso_lobby.py`, `server/eso_pairing.py`, `server/eso_protocol.py`,
-  `server/eso_server.py`, `server/Platforms_local.xml`
-- `tools/eso_replace_pubkey.py`, `tools/ingest_plaintext.py`
-- `scripts/AUTO_RUN.bat`, `scripts/AUTO_RESTORE.bat`
-- your local TLS material (`cert.pem` / `key.pem` and the CA you appended to the
-  client's cert bundle)
+- `cert.pem` / `key.pem` (the auth server's certificate and key)
+- `ca_cert.pem` (the CA appended to the client's cert bundle)
+
+The bat checks for these and `Platforms_local.xml` before it touches the client.
+Server output (`captures\`, `server_static_key.json`, `pairing_detected.json`) lands in
+`server\`; the run logs (`auto_run_log.txt`, `*_server.log`, `watch.log`) in `scripts\`.
+
+The older **flat layout** still works: if the bat finds no `..\server\` it expects every
+`.py`, `Platforms_local.xml` and the TLS files in its own folder, as before.
 
 `server_static_key.json` is generated on first run (`eso_replace_pubkey.py emit`)
 and is **never committed** — it is key material. The server and the patcher read

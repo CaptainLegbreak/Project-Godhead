@@ -23,25 +23,12 @@ ephemeral-block pairing. Both default to the 2014 reference's order and are one-
 
 Pure stdlib + eso_crypto's pure-Python AES-256 (no deps). Offline/local; contacts nothing.
 """
-import datetime, hashlib, os, secrets, socket, struct, sys, threading, traceback, zlib
+import datetime, json, os, secrets, socket, struct, sys, threading, traceback, zlib
 
-LISTEN_PORT = 24507
+LISTEN_PORT = int(os.environ.get('ESO_GAME_PORT', '24507'))
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'captures')
-PAIR_OFFSET = int(os.environ.get('ESO_PAIR_OFFSET', '0'))   # which client pub index pairs with server key 0
-
-# ── RFC 5114 §2.1 : 1024-bit MODP group, 160-bit subgroup ──────────────────
-P = int("B10B8F96A080E01DDE92DE5EAE5D54EC52C99FBCFB06A3C69A6A9DCA52D23B61"
-        "6073E28675A23D189838EF1E2EE652C013ECB4AEA906112324975C3CD49B83BF"
-        "ACCBDD7D90C4BD7098488E9C219A73724EFFD6FAE5644738FAA31A4FF55BCCC0"
-        "A151AF5F0DC8B4BD45BF37DF365C1A65E68CFDA76D4DA708DF1FB2BC2E4A4371", 16)
-Q = int("F518AA8781A8DF278ABA4E7D64B7CB9D49462353", 16)
-G = int("A4D1CBD5C3FD34126765A442EFB99905F8104DD258AC507FD6406CFF14266D31"
-        "266FEA1E5C41564B777E690F5504F213160217B4B01B886A5E91547F9E2749F4"
-        "D7FBD7D3B9A92EE1909D0D2263F80A76A6A24C087A091F531DBF0A0169B6A28A"
-        "D662A4D18E73AFA32D779D5918D08BC8858F4DCEF97C2A24855E6EEB22B3B2E5", 16)
 
 # ── exact channel-key derivation (crypto resolved; see docs/channel-crypto.md) ──
-import json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import eso_crypto   # clean-room DH + SHA256(minBE(static)||minBE(ephemeral)) + AES-256-CTR
 
@@ -77,7 +64,8 @@ ECHO = os.environ.get('ESO_ECHO', '0') == '1'   # diagnostic for tools/fake_clie
 def _load_pairing_config():
     if os.path.exists(PAIRING_FILE) and not _envmap:
         try:
-            d = json.load(open(PAIRING_FILE))
+            with open(PAIRING_FILE) as f:
+                d = json.load(f)
             CKEY_WIRE_INDEX.update({1: d['static_wire'], 2: d['dec_wire'], 3: d['ckey3_wire']})
             EPH_BLOCK.update({'dec': d['eph_dec_block'], 'enc': d['eph_enc_block']})
             KDF_VARIANT_OVERRIDE[:] = [tuple(d.get('kdf', KDF_VARIANT))]
@@ -151,8 +139,7 @@ class HandshakeDump:
 
     def save(self):
         try:
-            with open(self.path, 'w') as f:
-                json.dump(self.d, f, indent=1)
+            write_json_atomic(self.path, self.d)
         except Exception as e:
             log(f'  [dump] could not write {self.path}: {e}')
 
@@ -160,7 +147,8 @@ def load_or_create_static_keypair():
     """Persist ONE server-static keypair so the client patch and the server agree.
     File is gitignored (key material)."""
     if os.path.exists(STATIC_KEY_FILE):
-        d = json.load(open(STATIC_KEY_FILE))
+        with open(STATIC_KEY_FILE) as f:
+            d = json.load(f)
         return int(d['priv'], 16), int(d['pub'], 16)
     priv, pub = eso_crypto.gen_server_static_keypair()
     with open(STATIC_KEY_FILE, 'w') as f:
@@ -169,61 +157,14 @@ def load_or_create_static_keypair():
     log(f'  [static] generated server-static keypair -> {STATIC_KEY_FILE} (gitignored)')
     return priv, pub
 
-# ── embedded pure-Python AES-256 (encrypt block; enough for CTR keystream) ──
-_SBOX = bytes.fromhex(
- "637c777bf26b6fc53001672bfed7ab76ca82c97dfa5947f0add4a2af9ca472c0"
- "b7fd9326363ff7cc34a5e5f171d8311504c723c31896059a071280e2eb27b275"
- "09832c1a1b6e5aa0523bd6b329e32f8453d100ed20fcb15b6acbbe394a4c58cf"
- "d0efaafb434d338545f9027f503c9fa851a3408f929d38f5bcb6da2110fff3d2"
- "cd0c13ec5f974417c4a77e3d645d197360814fdc222a908846eeb814de5e0bdb"
- "e0323a0a4906245cc2d3ac629195e479e7c8376d8dd54ea96c56f4ea657aae08"
- "ba78252e1ca6b4c6e8dd741f4bbd8b8a703eb5664803f60e613557b986c11d9e"
- "e1f8981169d98e949b1e87e9ce5528df8ca1890dbfe6426841992d0fb054bb16")
-def _xtime(a): return ((a << 1) ^ 0x1b) & 0xff if (a & 0x80) else (a << 1)
-def _key_expansion_256(key):
-    rcon = [0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36,0x6c,0xd8,0xab,0x4d]
-    w = [list(key[i*4:i*4+4]) for i in range(8)]
-    i = 8
-    while i < 60:
-        t = list(w[i-1])
-        if i % 8 == 0:
-            t = t[1:]+t[:1]
-            t = [_SBOX[b] for b in t]
-            t[0] ^= rcon[i//8-1]
-        elif i % 8 == 4:
-            t = [_SBOX[b] for b in t]
-        w.append([w[i-8][j]^t[j] for j in range(4)])
-        i += 1
-    return w
-def _aes256_encrypt_block(key, block):
-    w = _key_expansion_256(key)
-    s = [list(block[c*4:c*4+4]) for c in range(4)]   # column-major state
-    def add(rk):
-        for c in range(4):
-            for r in range(4): s[c][r] ^= rk[c][r]
-    add(w[0:4])
-    for rnd in range(1, 14):
-        s2 = [[_SBOX[s[c][r]] for r in range(4)] for c in range(4)]        # SubBytes
-        sr = [[s2[(c+r)%4][r] for r in range(4)] for c in range(4)]        # ShiftRows
-        m = []                                                            # MixColumns
-        for c in range(4):
-            a = sr[c]
-            m.append([_xtime(a[0])^(_xtime(a[1])^a[1])^a[2]^a[3],
-                      a[0]^_xtime(a[1])^(_xtime(a[2])^a[2])^a[3],
-                      a[0]^a[1]^_xtime(a[2])^(_xtime(a[3])^a[3]),
-                      (_xtime(a[0])^a[0])^a[1]^a[2]^_xtime(a[3])])
-        s = m
-        add(w[rnd*4:rnd*4+4])
-    s2 = [[_SBOX[s[c][r]] for r in range(4)] for c in range(4)]
-    sr = [[s2[(c+r)%4][r] for r in range(4)] for c in range(4)]
-    s = sr
-    add(w[56:60])
-    return bytes(s[c][r] for c in range(4) for r in range(4))
-def _selftest_aes():
-    k = bytes.fromhex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4")
-    pt = bytes.fromhex("6bc1bee22e409f96e93d7e117393172a")
-    ct = bytes.fromhex("f3eed1bdb5d2a03c064b5a7e3db181f8")
-    assert _aes256_encrypt_block(k, pt) == ct, "AES-256 self-test FAILED"
+def write_json_atomic(path, obj):
+    """Write JSON via a temp file + rename, so readers never see a half-written file."""
+    tmp = path + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(obj, f, indent=1)
+    os.replace(tmp, path)
+
+
 def log(m):
     line = f'[{datetime.datetime.now():%H:%M:%S}] {m}'
     print(line); sys.stdout.flush()
@@ -235,9 +176,6 @@ def log(m):
         pass
 def b2i(b): return int.from_bytes(b, 'big')
 def i2b(x, n=128): return x.to_bytes(n, 'big')
-def gen_keypair():
-    priv = secrets.randbelow(Q - 1) + 1
-    return priv, pow(G, priv, P)
 
 # ── framing ──
 def recv_exact(conn, n):
@@ -319,8 +257,7 @@ def detect_pairing(ch, payload, client_pubs, static_priv, eph_privs, dump):
     log(f'  [pairing] saved to {os.path.basename(PAIRING_FILE)}; to pin instead: '
         f'{eso_pairing.env_hint(win, ck3, enc_b)}')
     try:
-        with open(PAIRING_FILE, 'w') as f:
-            json.dump(dict(new.config(), detected_from=os.path.basename(dump.path)), f, indent=2)
+        write_json_atomic(PAIRING_FILE, dict(new.config(), detected_from=os.path.basename(dump.path)))
     except Exception as e:
         log(f'  [pairing] could not save {PAIRING_FILE}: {e}')
     dump.set_detection({'result': 'detected', 'winner': win.as_dict(), 'channel': new.config()})
@@ -420,7 +357,8 @@ def handle(conn, addr):
         f = recv_client_frame(conn)
         if not f: log('  no frame'); return
         ts = datetime.datetime.now().strftime('%H%M%S_%f')
-        open(os.path.join(LOG_DIR, f'v2_{ts}_c30.bin'), 'wb').write(f)
+        with open(os.path.join(LOG_DIR, f'v2_{ts}_c30.bin'), 'wb') as cf:
+            cf.write(f)
         uuid, ver, client_pubs = parse_0x30(f)
         log(f'  0x30: uuid={uuid} ver={ver} client_pubs={len(client_pubs)}')
         if len(client_pubs) < 5:
@@ -465,7 +403,6 @@ def handle(conn, addr):
         conn.close(); log('  closed')
 
 def main():
-    _selftest_aes()
     eso_crypto._selftest()
     load_or_create_static_keypair()     # create it now so the pubkey patcher can read it first
     print('ESO local game server — v4 exact-key (AES-256-CTR, IV=V; KeyDec/KeyEnc resolved)')
@@ -485,4 +422,7 @@ def main():
 if __name__ == '__main__':
     try: main()
     except Exception as e:
-        print(f'FATAL: {e}'); traceback.print_exc(); input('Enter...')
+        print(f'FATAL: {e}'); traceback.print_exc()
+        if sys.stdin and sys.stdin.isatty():
+            input('Enter...')        # keep a double-clicked console window open
+        sys.exit(1)
