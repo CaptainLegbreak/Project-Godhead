@@ -76,6 +76,19 @@ Two details default to a 2014 reference's ordering and are one-line knobs in
    CKEY3 → KeyEnc.
 2. **The `0x08` ephemeral-block order.**
 
-If the first decrypted frame does not begin with the `00 01` marker, permute these
-first; `tools/ingest_plaintext.py` will still surface any envelopes in the raw
+You no longer permute these by hand. If the configured pairing does not decrypt the
+first encrypted client frame, the game server tries every combination
+(`server/eso_pairing.py`: 5 static positions x 4 KeyDec positions x 4 `0x08` blocks,
+plus alternate KDF encodings) and switches to the one that yields an NS envelope. It
+saves the result to `server/pairing_detected.json` and loads it on the next start.
+
+The search only sees client->server traffic, so it confirms **KeyDec** (CKEY1, CKEY2 and
+the ephDec block). **KeyEnc** stays a guess (configured CKEY3 / ephEnc, moved off any
+detected position) until the client is seen answering a server frame.
+
+Every connection also writes `captures/v2_<ts>_handshake.json` (client publics, all
+server private keys, V, the first encrypted frames), so a failed live run can be
+re-analysed offline with `python3 -I server/eso_pairing.py <dump>`. No candidate at all
+almost always means the client is not using our server-static key (the pubkey patch
+lost the race). `tools/ingest_plaintext.py` will still surface any envelopes in the raw
 plaintext.

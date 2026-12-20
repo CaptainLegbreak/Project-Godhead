@@ -20,13 +20,19 @@ client you own. They serve local data and connect to nothing.
   16-byte `V`), then decrypts client→server traffic with `KeyDec` (continuous
   AES-256-CTR), parses the NS envelope, and logs plaintext to
   `captures/v2_*_ctx_plain.txt` for `../tools/ingest_plaintext.py`. Persists one
-  static keypair to `server_static_key.json` (gitignored). Two pairing details
-  still default to the reference order and are one-line knobs at the top of the
-  file (the client-public-key → index map `CKEY_WIRE_INDEX`, overridable via
-  `ESO_CKEY_MAP`; and the `0x08` ephemeral-block order) — if the first frame does
-  not decrypt to the `00 01` marker, permute these first. The full static-key path
+  static keypair to `server_static_key.json` (gitignored, created at startup). Two
+  pairing details default to the reference order (`CKEY_WIRE_INDEX` / env
+  `ESO_CKEY_MAP`, and the `0x08` ephemeral blocks / env `ESO_EPH_BLOCKS`). If the
+  first frame does not decrypt, the server **finds the pairing itself**
+  (`eso_pairing.py`), switches to it, and saves it to `pairing_detected.json` for the
+  next run (env vars override it; `ESO_AUTODETECT=0` turns the search off). Every
+  connection writes `captures/v2_<ts>_handshake.json` for offline re-analysis. The full static-key path
   needs the client pointed at a server-static public key you hold
   (`../tools/eso_replace_pubkey.py`). Pure stdlib; offline; contacts nothing.
+- `eso_pairing.py` — the pairing search used above, also an offline CLI:
+  `python3 -I eso_pairing.py captures/v2_<ts>_handshake.json` prints every candidate,
+  the winner, and the env settings that pin it. `--self-test` runs it against
+  simulated clients with random hidden pairings.
 - `eso_protocol.py` — the ESO wire serialization primitives (big-endian
   byte-stream reader/writer: u8/u16/u32/u64, `[2B len][bytes]` strings,
   `[decomp][comp][zlib]` blocks) and the inner **message envelope**

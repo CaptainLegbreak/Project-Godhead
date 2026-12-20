@@ -60,6 +60,99 @@ if _envmap:
 # The server's 0x08 reply carries 5 blocks; block 3 is V (16B IV). The other four are server
 # ephemeral pubs; the 2014 order was [ephDec, eph3, V, eph4, ephEnc], where ephDec pairs the
 # client's CKEY2 (-> KeyDec) and ephEnc pairs CKEY3 (-> KeyEnc). ALSO UNCONFIRMED vs retail.
+# Zero-based block positions; override with env ESO_EPH_BLOCKS="dec:0,enc:4".
+EPH_BLOCK = {'dec': 0, 'enc': 4}
+KDF_VARIANT = ('minbe', 'static-first')     # the documented derivation (see eso_pairing.py)
+
+# If neither knob decrypts, the server now finds the pairing itself (eso_pairing.search) on
+# the first encrypted frame and saves it here, so the next run starts from the right one.
+# Delete the file to go back to the defaults; the env vars above override it.
+PAIRING_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pairing_detected.json')
+AUTODETECT = os.environ.get('ESO_AUTODETECT', '1') != '0'
+import eso_pairing   # noqa: E402  (brute-force pairing search; also an offline CLI)
+
+
+def _load_pairing_config():
+    if os.path.exists(PAIRING_FILE) and not _envmap:
+        try:
+            d = json.load(open(PAIRING_FILE))
+            CKEY_WIRE_INDEX.update({1: d['static_wire'], 2: d['dec_wire'], 3: d['ckey3_wire']})
+            EPH_BLOCK.update({'dec': d['eph_dec_block'], 'enc': d['eph_enc_block']})
+            KDF_VARIANT_OVERRIDE[:] = [tuple(d.get('kdf', KDF_VARIANT))]
+            print(f'[pairing] loaded detected pairing from {PAIRING_FILE}')
+        except Exception as e:
+            print(f'[pairing] ignoring unreadable {PAIRING_FILE}: {e}')
+    _eb = os.environ.get('ESO_EPH_BLOCKS', '')
+    if _eb:
+        EPH_BLOCK.update({k: int(v) for k, v in (p.split(':') for p in _eb.split(','))})
+    assert set(EPH_BLOCK.values()) <= set(eso_pairing.EPH_BLOCKS) and EPH_BLOCK['dec'] != EPH_BLOCK['enc'], \
+        f'bad ESO_EPH_BLOCKS {EPH_BLOCK} (blocks 0,1,3,4; block 2 is V)'
+
+
+KDF_VARIANT_OVERRIDE = []
+_load_pairing_config()
+
+
+def kdf_variant():
+    return KDF_VARIANT_OVERRIDE[0] if KDF_VARIANT_OVERRIDE else KDF_VARIANT
+
+
+class Channel:
+    """Per-connection channel keys + stateful AES-256-CTR ciphers. With the default
+    pairing and KDF this is exactly eso_crypto.LobbyChannel."""
+
+    def __init__(self, client_pubs, static_priv, eph_privs, V, static_wire, dec_wire,
+                 ckey3_wire, eph_dec_block, eph_enc_block, variant):
+        self.V = V
+        self.static_wire, self.dec_wire, self.ckey3_wire = static_wire, dec_wire, ckey3_wire
+        self.eph_dec_block, self.eph_enc_block, self.kdf = eph_dec_block, eph_enc_block, tuple(variant)
+        shared_static = eso_crypto.dh_shared(client_pubs[static_wire], static_priv)
+        self.key_dec = eso_pairing.kdf(
+            shared_static, eso_crypto.dh_shared(client_pubs[dec_wire], eph_privs[eph_dec_block]), variant)
+        self.key_enc = eso_pairing.kdf(
+            shared_static, eso_crypto.dh_shared(client_pubs[ckey3_wire], eph_privs[eph_enc_block]), variant)
+        self.cipher_dec = eso_crypto.AES256CTR(self.key_dec, V)
+        self.cipher_enc = eso_crypto.AES256CTR(self.key_enc, V)
+
+    def config(self):
+        return {'static_wire': self.static_wire, 'dec_wire': self.dec_wire,
+                'ckey3_wire': self.ckey3_wire, 'eph_dec_block': self.eph_dec_block,
+                'eph_enc_block': self.eph_enc_block, 'kdf': list(self.kdf)}
+
+
+class HandshakeDump:
+    """Everything needed to redo the pairing search offline (eso_pairing.py <file>):
+    the client's 0x30 publics, every server private key, V, and the first encrypted
+    client frames. Written to captures/ (gitignored). Contains the local test static
+    private key -- the same one already in server_static_key.json."""
+    MAX_FRAMES, MAX_FRAME_BYTES = 4, 8192
+
+    def __init__(self, path, uuid, ver, client_pubs, static_priv, static_pub, eph, V, ch):
+        self.path = path
+        self.d = {'format': eso_pairing.DUMP_FORMAT, 'uuid': uuid, 'client_version': ver,
+                  'V': V.hex(), 'static_priv': '%x' % static_priv,
+                  'static_pub': static_pub.to_bytes(128, 'big').hex(),
+                  'client_pubs': [i2b(p).hex() for p in client_pubs],
+                  'server_eph': {str(b): {'priv': '%x' % k[0], 'pub': i2b(k[1]).hex()}
+                                 for b, k in eph.items()},
+                  'configured': ch.config(), 'enc_frames': [], 'detection': None}
+        self.save()
+
+    def add_frame(self, payload):
+        if len(self.d['enc_frames']) < self.MAX_FRAMES:
+            self.d['enc_frames'].append(payload[:self.MAX_FRAME_BYTES].hex())
+            self.save()
+
+    def set_detection(self, result):
+        self.d['detection'] = result
+        self.save()
+
+    def save(self):
+        try:
+            with open(self.path, 'w') as f:
+                json.dump(self.d, f, indent=1)
+        except Exception as e:
+            log(f'  [dump] could not write {self.path}: {e}')
 
 def load_or_create_static_keypair():
     """Persist ONE server-static keypair so the client patch and the server agree.
@@ -195,14 +288,52 @@ def parse_0x30(frame):
     pubs = [b2i(b) for b in zblocks(od) if len(b) == 128]
     return uuid, ver, pubs
 
-def channel_loop(conn, ch, V, dbg, ts):
+def detect_pairing(ch, payload, client_pubs, static_priv, eph_privs, dump):
+    """The configured pairing did not decrypt the first frame: try all of them.
+    Returns a new Channel positioned after `payload`, or None."""
+    log('  [pairing] configured pairing gave no NS envelope; searching all pairings…')
+    hits = eso_pairing.search(payload, client_pubs, static_priv, eph_privs, ch.V)
+    win = eso_pairing.pick(hits)
+    for h in hits[:6]:
+        log(f'  [pairing]   candidate: {h.describe()}')
+    if not hits:
+        log('  [pairing] NO pairing decrypts the first frame. Most likely the client is not using '
+            'our server-static key (pubkey patch lost the race: raise `watch --seconds`), or '
+            'the IV/framing assumption differs. The handshake dump has everything to dig further.')
+        dump.set_detection({'result': 'none'})
+        return None
+    if win is None:
+        log(f'  [pairing] AMBIGUOUS: {len(hits)} equally plausible candidates; keeping the configured pairing.')
+        dump.set_detection({'result': 'ambiguous', 'candidates': [h.as_dict() for h in hits]})
+        return None
+    ck3, enc_b = eso_pairing.enc_guess(win, ch.ckey3_wire, ch.eph_enc_block, len(client_pubs))
+    new = Channel(client_pubs, static_priv, eph_privs, ch.V, win.static_wire, win.dec_wire,
+                  ck3, win.eph_block, enc_b, win.kdf)
+    assert new.key_dec == win.key_dec
+    new.cipher_dec.decrypt(payload)                 # advance KeyDec past the first frame
+    log(f'  [pairing] *** DETECTED: {win.describe()}')
+    log(f'  [pairing] KeyEnc is a guess until the client answers a server frame: '
+        f'CKEY3=wire{ck3}, ephEnc=0x08 block {enc_b}')
+    log(f'  [pairing] saved to {os.path.basename(PAIRING_FILE)}; to pin instead: '
+        f'{eso_pairing.env_hint(win, ck3, enc_b)}')
+    try:
+        with open(PAIRING_FILE, 'w') as f:
+            json.dump(dict(new.config(), detected_from=os.path.basename(dump.path)), f, indent=2)
+    except Exception as e:
+        log(f'  [pairing] could not save {PAIRING_FILE}: {e}')
+    dump.set_detection({'result': 'detected', 'winner': win.as_dict(), 'channel': new.config()})
+    return new
+
+
+def channel_loop(conn, ch, ts, client_pubs, static_priv, eph_privs, dump):
     """After 0x08: read client channel frames and decrypt client->server with KeyDec
     (AES-256-CTR, continuous counter seeded by int(V)). The first encrypted frame should
     decrypt to the NS envelope [4B Data_Size][00 01][2B streamID][4B size][2B opcode 0x41xx].
+    If it doesn't, the server searches every key pairing for one that does (eso_pairing).
     Decrypted plaintext is written in tools/ingest_plaintext.py format (IN = client->server).
     If the client waits for the server to speak first, set ESO_DRIVE_HEX to a
     comma-separated plaintext probe; it is sent back encrypted with KeyEnc."""
-    n = 0
+    n = n_enc = 0
     raw = open(os.path.join(LOG_DIR, f'v2_{ts}_chan.bin'), 'wb')
     plain = open(os.path.join(LOG_DIR, f'v2_{ts}_ctx_plain.txt'), 'w')
     drive_pts = [bytes.fromhex(h) for h in os.environ.get('ESO_DRIVE_HEX', '').split(',') if h]
@@ -230,7 +361,14 @@ def channel_loop(conn, ch, V, dbg, ts):
                 op = payload[9] if len(payload) > 9 and payload[8] == 0x2b else -1
                 log(f'  chan[{n}] client PLAIN {len(fr)}B op={op:#x}')
             else:                                            # encrypted channel bytes -> KeyDec/CTR
+                n_enc += 1
+                dump.add_frame(payload)
                 pt = ch.cipher_dec.decrypt(payload)
+                if n_enc == 1 and not eso_pairing.envelope_score(pt) and AUTODETECT:
+                    found = detect_pairing(ch, payload, client_pubs, static_priv, eph_privs, dump)
+                    if found:
+                        ch = found
+                        pt = eso_crypto.AES256CTR(ch.key_dec, ch.V).decrypt(payload)
                 plain.write(f'IN  len={len(pt)} : {pt.hex()}\n'); plain.flush()
                 marker = pt[4:6].hex() if len(pt) >= 6 else ''
                 opcode = int.from_bytes(pt[12:14], 'big') if len(pt) >= 14 else 0
@@ -239,9 +377,9 @@ def channel_loop(conn, ch, V, dbg, ts):
                     log(f'  *** NS ENVELOPE OK: NS_ver=0001 streamID={pt[6:8].hex()} '
                         f'size={int.from_bytes(pt[8:12],"big")} opcode={opcode:#06x} '
                         f'— CHANNEL DECRYPTED (KeyDec/CTR/IV=V validated)')
-                else:
+                elif n_enc == 1:
                     log('  chan: no 00 01 marker at +4 — pairing/IV/mode or framing off; '
-                        'run tools/ingest_plaintext.py on the ctx_plain log to resync')
+                        f'offline: python eso_pairing.py {dump.path}')
             if not sent_drive and drive_pts:
                 sent_drive = True; do_drive('after client frame'); conn.settimeout(120)
     except Exception as e:
@@ -269,36 +407,31 @@ def handle(conn, addr):
         # Requires the client to trust OUR server-static pub (tools/eso_replace_pubkey.py,
         # same keypair as below).
         static_priv, static_pub = load_or_create_static_keypair()
-        V = secrets.token_bytes(16)                         # 16B IV, sent as 0x08 block 3
-        ck1 = client_pubs[CKEY_WIRE_INDEX[1]]               # static-paired
-        ck2 = client_pubs[CKEY_WIRE_INDEX[2]]               # -> KeyDec (client->server)
-        ck3 = client_pubs[CKEY_WIRE_INDEX[3]]               # -> KeyEnc (server->client)
-        ep_3 = eso_crypto.gen_keypair()                     # extra eph (0x08 block 2)
-        ep_4 = eso_crypto.gen_keypair()                     # extra eph (0x08 block 4)
-        ch = eso_crypto.LobbyChannel(ck1, ck2, ck3, static_priv, V)
+        V = secrets.token_bytes(16)                         # 16B IV, sent as 0x08 block index 2
+        eph = {b: eso_crypto.gen_keypair() for b in eso_pairing.EPH_BLOCKS}   # one per 0x08 slot
+        eph_privs = {b: k[0] for b, k in eph.items()}
+        ch = Channel(client_pubs, static_priv, eph_privs, V,
+                     CKEY_WIRE_INDEX[1], CKEY_WIRE_INDEX[2], CKEY_WIRE_INDEX[3],
+                     EPH_BLOCK['dec'], EPH_BLOCK['enc'], kdf_variant())
         log(f'  derived KeyDec={ch.key_dec.hex()[:16]}… KeyEnc={ch.key_enc.hex()[:16]}… (AES-256-CTR IV=V)')
-        log(f'  CKEY map (wire idx) 1:{CKEY_WIRE_INDEX[1]} 2:{CKEY_WIRE_INDEX[2]} 3:{CKEY_WIRE_INDEX[3]}  V={V.hex()}')
+        log(f'  CKEY map (wire idx) 1:{CKEY_WIRE_INDEX[1]} 2:{CKEY_WIRE_INDEX[2]} 3:{CKEY_WIRE_INDEX[3]}  '
+            f'0x08 eph blocks dec:{EPH_BLOCK["dec"]} enc:{EPH_BLOCK["enc"]}  V={V.hex()}')
         log(f'  server-static pub (patch into client via eso_replace_pubkey): {static_pub.to_bytes(128,"big").hex()[:24]}…')
 
-        dbg = os.path.join(LOG_DIR, f'v2_{ts}_debug.txt')
-        with open(dbg, 'w') as df:
-            df.write(f'V={V.hex()}\nKeyDec={ch.key_dec.hex()}\nKeyEnc={ch.key_enc.hex()}\n')
-            df.write(f'static_pub={static_pub.to_bytes(128,"big").hex()}\n')
-            for nm, cp in (('CKEY1', ck1), ('CKEY2', ck2), ('CKEY3', ck3)):
-                df.write(f'{nm}={i2b(cp).hex()}\n')
-            for i, cp in enumerate(client_pubs):
-                df.write(f'wire_pub{i}={i2b(cp).hex()}\n')
+        dump = HandshakeDump(os.path.join(LOG_DIR, f'v2_{ts}_handshake.json'),
+                             uuid, ver, client_pubs, static_priv, static_pub, eph, V, ch)
 
         # 0x13 session-init: exact bytes from the real capture (deterministic)
         conn.sendall(server_frame(0x13, bytes.fromhex(
             '0000000000000001000001a260e05bef000000010000000000')))
-        # 0x08 blocks (2014 order, UNCONFIRMED vs retail): [ephDec, eph3, V, eph4, ephEnc]
-        blocks = [i2b(ch.eph_pub_dec), i2b(ep_3[1]), V, i2b(ep_4[1]), i2b(ch.eph_pub_enc)]
+        # 0x08: five blocks, V at index 2, a server ephemeral pub in each other slot
+        # (2014 order, UNCONFIRMED vs retail: [ephDec, eph, V, eph, ephEnc])
+        blocks = [V if b == eso_pairing.V_BLOCK else i2b(eph[b][1]) for b in range(5)]
         conn.sendall(server_frame(0x08, b'\x01\x00' + b''.join(make_block(b) for b in blocks)))
         log('  sent 0x13 + 0x08 (exact-key mode)')
 
         # Phase 2: read the encrypted channel, decrypt client->server with KeyDec (CTR)
-        channel_loop(conn, ch, V, dbg, ts)
+        channel_loop(conn, ch, ts, client_pubs, static_priv, eph_privs, dump)
     except socket.timeout:
         log('  timeout (client sent nothing more)')
     except Exception as e:
@@ -309,8 +442,10 @@ def handle(conn, addr):
 def main():
     _selftest_aes()
     eso_crypto._selftest()
+    load_or_create_static_keypair()     # create it now so the pubkey patcher can read it first
     print('ESO local game server — v4 exact-key (AES-256-CTR, IV=V; KeyDec/KeyEnc resolved)')
-    print(f'listening on {LISTEN_PORT}; crypto self-tests OK; CKEY wire map {CKEY_WIRE_INDEX}\n')
+    print(f'listening on {LISTEN_PORT}; crypto self-tests OK; CKEY wire map {CKEY_WIRE_INDEX}; '
+          f'0x08 eph blocks {EPH_BLOCK}; pairing auto-detect {"on" if AUTODETECT else "off"}\n')
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(('0.0.0.0', LISTEN_PORT)); s.listen(5)

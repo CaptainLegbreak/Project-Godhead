@@ -20,6 +20,7 @@ data/samples/
 *.pem
 *.key
 server/server_static_key.json
+server/pairing_detected.json
 
 # --- python cruft -----------------------------------------------------------
 __pycache__/

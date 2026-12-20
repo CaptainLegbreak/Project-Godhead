@@ -12,7 +12,7 @@ The bats expect every `.py` they call to sit **in one folder** alongside them
 (the server and tool scripts use same-dir imports, so a flat copy works with no
 `PYTHONPATH`). Copy these into that folder:
 
-- `server/eso_crypto.py`, `server/eso_gameserver.py`, `server/eso_protocol.py`,
+- `server/eso_crypto.py`, `server/eso_gameserver.py`, `server/eso_pairing.py`, `server/eso_protocol.py`,
   `server/eso_server.py`, `server/Platforms_local.xml`
 - `tools/eso_replace_pubkey.py`, `tools/ingest_plaintext.py`
 - `scripts/AUTO_RUN.bat`, `scripts/AUTO_RESTORE.bat`
@@ -48,10 +48,13 @@ python ingest_plaintext.py captures\v2_<timestamp>_ctx_plain.txt
 
 ## If it doesn't decrypt (what to tune)
 
-The two pairing assumptions (the game server's `CKEY_WIRE_INDEX`, env
-`ESO_CKEY_MAP`, and the `0x08` block order) are the likeliest culprits — permute
-them and re-run. The other knob is the `watch` re-assert window (`--seconds`,
+The two pairing assumptions (`CKEY_WIRE_INDEX` and the `0x08` block order) are
+searched automatically: look for `[pairing] *** DETECTED` in the game-server window.
+The result is saved to `pairing_detected.json` and used on the next run. If the log
+says `NO pairing decrypts the first frame`, the client is almost certainly not using
+our server-static key — the remaining knob is the `watch` re-assert window (`--seconds`,
 default 25): the client may populate the server-static-key slot right before it
 connects, so a generous window is deliberate — raise it if the patch loses the
-race. `ingest_plaintext.py` surfaces any NS envelopes in the raw plaintext even if
+race. To dig into a failed run, send or keep `captures\v2_<ts>_handshake.json` and run
+`python eso_pairing.py captures\v2_<ts>_handshake.json`. `ingest_plaintext.py` surfaces any NS envelopes in the raw plaintext even if
 the framing differs.

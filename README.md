@@ -39,10 +39,12 @@ Not affiliated with or endorsed by ZeniMax Online Studios / Bethesda. See `NOTIC
 | `server/eso_protocol.py` | Wire serialization (big-endian reader/writer) + the inner NS message envelope. |
 | `server/eso_server.py` | Local auth/realm server (gets the client to character-select). |
 | `server/eso_gameserver.py` | Local lobby/game server: completes the handshake and decrypts the channel. |
+| `server/eso_pairing.py` | Finds the lobby key pairing from the first encrypted frame (used live by the game server; offline CLI on handshake dumps). |
 | `tools/mnf.py` / `tools/dat.py` | `.mnf` archive index parser; `.dat` sub-file extractor (Oodle). |
 | `tools/eso_dump.py` / `tools/table_dump.py` / `tools/decomp_one.py` | Data-table decoders → JSON. |
 | `tools/ingest_plaintext.py` | Turns a decrypted-channel capture into a message/opcode catalog. |
 | `tools/eso_replace_pubkey.py` | Points the client at a server-static key the local server holds. |
+| `tools/fake_client.py` | Stand-in client for testing the game server without the game. |
 | `scripts/` | One-click local test harness (`AUTO_RUN.bat`). |
 | `data/` | Decoded table catalog (475 pairs), the client event taxonomy, and sample decodes. |
 | `docs/` | Archive format, wire protocol, channel crypto, record schema, architecture, status. |
