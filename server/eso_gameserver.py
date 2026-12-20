@@ -70,6 +70,8 @@ KDF_VARIANT = ('minbe', 'static-first')     # the documented derivation (see eso
 PAIRING_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pairing_detected.json')
 AUTODETECT = os.environ.get('ESO_AUTODETECT', '1') != '0'
 import eso_pairing   # noqa: E402  (brute-force pairing search; also an offline CLI)
+import eso_lobby     # noqa: E402  (NS message reassembly, opcode handlers, replies)
+ECHO = os.environ.get('ESO_ECHO', '0') == '1'   # diagnostic for tools/fake_client.py only
 
 
 def _load_pairing_config():
@@ -330,6 +332,9 @@ def channel_loop(conn, ch, ts, client_pubs, static_priv, eph_privs, dump):
     (AES-256-CTR, continuous counter seeded by int(V)). The first encrypted frame should
     decrypt to the NS envelope [4B Data_Size][00 01][2B streamID][4B size][2B opcode 0x41xx].
     If it doesn't, the server searches every key pairing for one that does (eso_pairing).
+    Once the channel decrypts, the plaintext goes to an eso_lobby.Session, which splits it
+    into messages, dispatches them to opcode handlers, and queues their replies; replies
+    are sent one envelope per frame, encrypted with KeyEnc.
     Decrypted plaintext is written in tools/ingest_plaintext.py format (IN = client->server).
     If the client waits for the server to speak first, set ESO_DRIVE_HEX to a
     comma-separated plaintext probe; it is sent back encrypted with KeyEnc."""
@@ -338,13 +343,25 @@ def channel_loop(conn, ch, ts, client_pubs, static_priv, eph_privs, dump):
     plain = open(os.path.join(LOG_DIR, f'v2_{ts}_ctx_plain.txt'), 'w')
     drive_pts = [bytes.fromhex(h) for h in os.environ.get('ESO_DRIVE_HEX', '').split(',') if h]
     sent_drive = False
+    session = eso_lobby.Session(log=log, name=ts, echo=ECHO)
+    validated = False                                # first frame decrypted to an envelope
+
+    def send_plain(pt):
+        conn.sendall(struct.pack('>I', len(pt)) + ch.cipher_enc.encrypt(pt))
+        plain.write(f'OUT len={len(pt)} : {pt.hex()}\n')
 
     def do_drive(reason):
         for pt in drive_pts:
-            conn.sendall(struct.pack('>I', len(pt)) + ch.cipher_enc.encrypt(pt))
-            plain.write(f'OUT len={len(pt)} : {pt.hex()}\n')
+            send_plain(pt)
         if drive_pts:
             plain.flush(); log(f'  chan: drove {len(drive_pts)} frame(s) with KeyEnc [{reason}]')
+
+    def flush_replies():
+        out = session.take_outbox()
+        for env in out:
+            send_plain(env)
+        if out:
+            plain.flush(); log(f'  chan: sent {len(out)} reply envelope(s) with KeyEnc')
 
     conn.settimeout(8)
     try:
@@ -373,19 +390,27 @@ def channel_loop(conn, ch, ts, client_pubs, static_priv, eph_privs, dump):
                 marker = pt[4:6].hex() if len(pt) >= 6 else ''
                 opcode = int.from_bytes(pt[12:14], 'big') if len(pt) >= 14 else 0
                 log(f'  chan[{n}] client ENC {len(fr)}B -> pt[:16]={pt[:16].hex()}')
-                if marker == '0001':
-                    log(f'  *** NS ENVELOPE OK: NS_ver=0001 streamID={pt[6:8].hex()} '
-                        f'size={int.from_bytes(pt[8:12],"big")} opcode={opcode:#06x} '
+                if n_enc == 1 and marker == '0001':
+                    validated = True
+                    fields = (f'streamID={pt[6:8].hex()} size={int.from_bytes(pt[8:12],"big")} '
+                              f'opcode={opcode:#06x} ') if len(pt) >= 14 else '(header continues in next frame) '
+                    log(f'  *** NS ENVELOPE OK: NS_ver=0001 {fields}'
                         f'— CHANNEL DECRYPTED (KeyDec/CTR/IV=V validated)')
                 elif n_enc == 1:
                     log('  chan: no 00 01 marker at +4 — pairing/IV/mode or framing off; '
                         f'offline: python eso_pairing.py {dump.path}')
+                if validated:
+                    session.feed(pt)
+                    flush_replies()
             if not sent_drive and drive_pts:
                 sent_drive = True; do_drive('after client frame'); conn.settimeout(120)
     except Exception as e:
         log(f'  chan error: {e}')
     finally:
         raw.close(); plain.close()
+        if validated:
+            for line in session.summary():
+                log(line)
 
 def handle(conn, addr):
     log(f'connection {addr}')
@@ -445,7 +470,8 @@ def main():
     load_or_create_static_keypair()     # create it now so the pubkey patcher can read it first
     print('ESO local game server — v4 exact-key (AES-256-CTR, IV=V; KeyDec/KeyEnc resolved)')
     print(f'listening on {LISTEN_PORT}; crypto self-tests OK; CKEY wire map {CKEY_WIRE_INDEX}; '
-          f'0x08 eph blocks {EPH_BLOCK}; pairing auto-detect {"on" if AUTODETECT else "off"}\n')
+          f'0x08 eph blocks {EPH_BLOCK}; pairing auto-detect {"on" if AUTODETECT else "off"}; '
+          f'{len(eso_lobby.HANDLERS)} lobby handler(s){"; ECHO ON (test only)" if ECHO else ""}\n')
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(('0.0.0.0', LISTEN_PORT)); s.listen(5)

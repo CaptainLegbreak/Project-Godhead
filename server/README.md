@@ -33,6 +33,16 @@ client you own. They serve local data and connect to nothing.
   `python3 -I eso_pairing.py captures/v2_<ts>_handshake.json` prints every candidate,
   the winner, and the env settings that pin it. `--self-test` runs it against
   simulated clients with random hidden pairings.
+- `eso_lobby.py` — the message layer on top of the decrypted channel. Reassembles NS
+  envelopes from the continuous stream (messages can span frames), resyncs on the
+  `00 01` marker after unparseable bytes, and dispatches each message to the handler
+  registered for its opcode with `@handler(0x41xx, 'name')`. Handlers reply with
+  `session.send(stream, opcode, payload)`; the game server encrypts replies with
+  `KeyEnc`, one envelope per frame. Unhandled opcodes are logged on first sight and
+  summarised per connection. No real handlers yet: the opcode meanings come from the
+  first decrypted capture. `ESO_ECHO=1` makes the server echo every message, for
+  testing the reply path with `../tools/fake_client.py --expect-echo` only.
+  `python3 -I eso_lobby.py --self-test`.
 - `eso_protocol.py` — the ESO wire serialization primitives (big-endian
   byte-stream reader/writer: u8/u16/u32/u64, `[2B len][bytes]` strings,
   `[decomp][comp][zlib]` blocks) and the inner **message envelope**

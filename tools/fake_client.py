@@ -35,6 +35,13 @@ import eso_pairing  # noqa: E402
 SAMPLE_ENVELOPE = bytes.fromhex('0000000a00010006000000024112') + b'\x00\x00'
 
 
+def envelope(stream_id, opcode, payload=b''):
+    return struct.pack('>IHHIH', 10, 1, stream_id, len(payload), opcode) + payload
+
+
+SAMPLE_MESSAGES = [SAMPLE_ENVELOPE, envelope(1, 0x4101, b'hello'), envelope(2, 0x4150, bytes(range(40)))]
+
+
 def make_block(data):
     comp = zlib.compress(data)          # default level -> 78 9c header, as the client sends
     return struct.pack('>II', len(data), len(comp)) + comp
@@ -142,7 +149,13 @@ def main(argv=None):
     ap.add_argument('--enc', type=int, default=0, help='wire position of the S->C key')
     ap.add_argument('--eph-dec', type=int, default=0, help='0x08 block paired with the C->S key')
     ap.add_argument('--eph-enc', type=int, default=4, help='0x08 block paired with the S->C key')
-    ap.add_argument('--frames', type=int, default=2, help='how many sample envelopes to send')
+    ap.add_argument('--frames', type=int, default=1, help='how many times to send the sample messages')
+    ap.add_argument('--split', type=int, default=0, metavar='N',
+                    help='send the messages as one byte stream cut into N-byte frames '
+                         '(tests reassembly); default: one message per frame')
+    ap.add_argument('--expect-echo', action='store_true',
+                    help='expect the server (started with ESO_ECHO=1) to echo every message; '
+                         'checks the KeyEnc reply path')
     a = ap.parse_args(argv)
     if a.keyfile is None:
         a.keyfile = next((p for p in (os.path.join(_HERE, 'server_static_key.json'),
@@ -151,11 +164,27 @@ def main(argv=None):
     c = FakeClient(load_static_pub(a.keyfile), a.static, a.dec, a.enc, a.eph_dec, a.eph_enc)
     c.connect(a.host, a.port)
     print(f'handshake done; V={c.V.hex()} key_send={c.key_send.hex()[:16]}…')
-    for _ in range(a.frames):
-        c.send(SAMPLE_ENVELOPE)
-    print(f'sent {a.frames} encrypted envelope(s)')
+    msgs = SAMPLE_MESSAGES * a.frames
+    if a.split:
+        stream = b''.join(msgs)
+        for i in range(0, len(stream), a.split):
+            c.send(stream[i:i + a.split])
+    else:
+        for m in msgs:
+            c.send(m)
+    print(f'sent {len(msgs)} encrypted message(s)' + (f' in {a.split}-byte frames' if a.split else ''))
+    rc = 0
+    if a.expect_echo:
+        for i, m in enumerate(msgs):
+            got = c.recv()
+            if got != m:
+                print(f'echo {i}: MISMATCH (KeyEnc pairing differs?) got {got[:16].hex()} want {m[:16].hex()}')
+                rc = 1
+                break
+        else:
+            print(f'all {len(msgs)} echoes decrypted correctly with KeyEnc')
     c.close()
-    return 0
+    return rc
 
 
 if __name__ == '__main__':

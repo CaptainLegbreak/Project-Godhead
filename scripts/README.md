@@ -12,7 +12,7 @@ The bats expect every `.py` they call to sit **in one folder** alongside them
 (the server and tool scripts use same-dir imports, so a flat copy works with no
 `PYTHONPATH`). Copy these into that folder:
 
-- `server/eso_crypto.py`, `server/eso_gameserver.py`, `server/eso_pairing.py`, `server/eso_protocol.py`,
+- `server/eso_crypto.py`, `server/eso_gameserver.py`, `server/eso_lobby.py`, `server/eso_pairing.py`, `server/eso_protocol.py`,
   `server/eso_server.py`, `server/Platforms_local.xml`
 - `tools/eso_replace_pubkey.py`, `tools/ingest_plaintext.py`
 - `scripts/AUTO_RUN.bat`, `scripts/AUTO_RESTORE.bat`

@@ -36,7 +36,9 @@ offline. Tested end to end against `tools/fake_client.py` with non-default pairi
   traffic → message/opcode catalog).
 - **Implement the lobby / character-select handlers** — character list, realm
   selection, enter-world request. This is the nearest point to "load into a
-  server."
+  server." The framework is in place (`server/eso_lobby.py`: stream reassembly,
+  `@handler(opcode)` dispatch, `KeyEnc` replies, unhandled-opcode summaries); what's
+  missing is the opcode meanings, which come from the catalog above.
 - **World entry.** Respond to the enter-world sequence so a character loads into a
   zone — i.e. implement enough of the world/zone server messages (entity/object
   state, spawn, movement) to satisfy the client's load sequence. Long horizon.
