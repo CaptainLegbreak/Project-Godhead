@@ -1,0 +1,14 @@
+ESO client EVENT taxonomy — extracted from decrypted memory dump
+Total events: 1780
+
+[LOGIN] 13 events
+[LOBBY] 0 events
+[CHARACTER] 24 events
+[REALM/WORLD/ZONE/QUEUE/CONNECT/SESSION] 50 events
+[COMBAT/ABILITY/ACTION] 53 events
+[INVENTORY/ITEM/LOOT/BANK] 90 events
+[QUEST/ACHIEVEMENT] 34 events
+[SOCIAL/GUILD/FRIEND/GROUP/CHAT] 199 events
+[TRADE/STORE/CROWN] 41 events
+[MAIL] 26 events
+[CRAFT] 13 events

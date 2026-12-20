@@ -1,0 +1,32 @@
+# tools/
+
+## Archive / asset decoders (fully offline, no netcode)
+
+These read a client you own and need none of the server work. An Oodle
+decompressor library is required for the `.dat` tools (the open-source `ooz`
+build works); set `ESO_OOZ_LIB` to it.
+
+- `mnf.py` — parser for ESO `.mnf` archive index files (MES2 v3).
+- `dat.py` — extractor for sub-files inside `.dat` archives (Oodle-decompressed).
+- `eso_dump.py` — universal dumper for the `FAFAEBEB`/`FBFBECEC` data-table pairs
+  → JSON. Resolves its catalog from `../data/eso_table_catalog.json`.
+  `python3 eso_dump.py list` / `dump <n>` / `search <text>`.
+- `table_dump.py` — earlier/alternate table dumper.
+- `decomp_one.py` — single-record Oodle decompress helper (subprocess-isolated).
+
+## Protocol
+
+- `ingest_plaintext.py` — reads the game server's decrypted-plaintext capture
+  (`captures/v2_*_ctx_plain.txt`), walks it with `eso_protocol.unpack_message`, and
+  emits the `[direction → streamID → opcode]` message catalog, resyncing on the
+  `00 01` marker. `python3 -I ingest_plaintext.py <log>` or `--self-test`.
+
+- `eso_replace_pubkey.py` — installs a server-static DH public key **you hold the
+  private key for** into the running client, so a local server you own can complete
+  the authenticated handshake (the client ships with a baked server-static public
+  key; the local server needs one it can match). `emit` creates/prints the keypair
+  and its 128-byte public value (shared with the server via `server_static_key.json`);
+  `locate` scans the live process for the key slot; `write --offset 0x<found>`
+  installs ours; `watch` does locate→write→re-assert automatically. A plain data
+  write via the OS debug API — no code patching, no injection. Local only; needs
+  Administrator for the process-memory access.

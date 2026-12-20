@@ -1,0 +1,17 @@
+<?xml version='1.0' encoding='utf-8'?>
+<platforms>
+    <platform>
+        <name>Live</name>
+        <login_service_url>https://127.0.0.1:8443</login_service_url>
+        <customer_service_url>https://api-prod.cs.bethesda.net/prod</customer_service_url>
+        <default>true</default>
+        <default_realm_id>4000</default_realm_id>
+    </platform>
+    <platform>
+        <name>Live-EU</name>
+        <login_service_url>https://127.0.0.1:8443</login_service_url>
+        <customer_service_url>https://api-prod.cs.bethesda.net/prod</customer_service_url>
+        <default>false</default>
+        <default_realm_id>4001</default_realm_id>
+    </platform>
+</platforms>

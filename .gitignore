@@ -1,0 +1,16 @@
+# never commit dumps, captures, archives, or anything session/account-derived
+*.DMP
+*.dmp
+*.dat
+*.mnf
+*.pem
+*.key
+captures/
+*.bin
+*.pkl
+__pycache__/
+*.pyc
+
+# local server-static keypair (key material)
+server/server_static_key.json
+*.key
