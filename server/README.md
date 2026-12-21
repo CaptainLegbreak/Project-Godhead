@@ -52,6 +52,27 @@ client you own. They serve local data and connect to nothing.
 - `Platforms_local.xml` — client config pointing `login_service_url` at
   `https://127.0.0.1:8443`.
 
+### Three-role split (scaffold)
+
+A local, **plaintext** scaffold that mirrors the real ESO Lobby → Character →
+Region topology and routes blar0's opcodes (`../docs/architecture.md`,
+`../docs/prior-art-ophelia.md`). It does **not** implement the retail channel crypto
+and cannot talk to a real client; it is driven by `../tools/fake_role_client.py`.
+
+- `eso_transport.py` — shared NS-envelope framing + a per-role opcode registry +
+  a threaded `RoleServer` + a test `RoleClient`. `--self-test`.
+- `eso_config.py` — the three listen ports, host, and DB path (env-overridable). `--self-test`.
+- `eso_lobby_server.py` — **Lobby** role: `0x2B10 → 0x2B12` handoff (hands the client the
+  Character endpoint), `0x2B0D` ping. The real DH handshake stays in `eso_gameserver.py`
+  (blocked on the channel key). `--self-test`.
+- `eso_char_server.py` — **Character** role: `0x0110/0x010A` (key-exchange stubs) and
+  `0x0115/0x0117/0x0118/0x0116/0x0114/0x0220`. List/create/delete persist against
+  `eso_accounts.py`. `--self-test`.
+- `eso_region_server.py` — **Region** role: `0x0100` world-handoff stub. `--self-test`.
+- `eso_orchestrator.py` — launches all three sharing one store. `python3 -I eso_orchestrator.py`
+  to run; `--self-test` to smoke-test on ephemeral ports.
+- `eso_accounts.py` — local account/character store (SQLite, stdlib). `--self-test`.
+
 ## Live test (full encrypted channel)
 
 1. `python eso_gameserver.py` once (creates `server_static_key.json`), or

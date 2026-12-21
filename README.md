@@ -41,11 +41,16 @@ Not affiliated with or endorsed by ZeniMax Online Studios / Bethesda. See `NOTIC
 | `server/eso_gameserver.py` | Local lobby/game server: completes the handshake and decrypts the channel. |
 | `server/eso_lobby.py` | Message layer: reassembles NS envelopes, dispatches them to `@handler(opcode)` functions, queues replies. |
 | `server/eso_pairing.py` | Finds the lobby key pairing from the first encrypted frame (used live by the game server; offline CLI on handshake dumps). |
+| `server/eso_transport.py` | Shared NS-envelope framing + per-role opcode registry + threaded role server/client (base of the three-role split). |
+| `server/eso_lobby_server.py` / `eso_char_server.py` / `eso_region_server.py` | The Lobby / Character / Region roles (plaintext scaffold; see `docs/architecture.md`). |
+| `server/eso_accounts.py` | Local account/character store (SQLite) backing the Character role. |
+| `server/eso_config.py` / `eso_orchestrator.py` | Three-port config; launcher that starts all three roles sharing one store. |
 | `tools/mnf.py` / `tools/dat.py` | `.mnf` archive index parser; `.dat` sub-file extractor (Oodle). |
 | `tools/eso_dump.py` / `tools/table_dump.py` / `tools/decomp_one.py` | Data-table decoders → JSON. |
 | `tools/ingest_plaintext.py` | Turns a decrypted-channel capture into a message/opcode catalog. |
 | `tools/eso_replace_pubkey.py` | Points the client at a server-static key the local server holds. |
 | `tools/fake_client.py` | Stand-in client for testing the game server without the game. |
+| `tools/fake_role_client.py` | Stand-in client driving the three-role scaffold end to end (no game client). |
 | `scripts/` | One-click local test harness (`AUTO_RUN.bat`), run straight from the checkout. |
 | `tests/` | Self-test runner + end-to-end server tests (`python -m unittest discover -s tests`). |
 | `data/` | Decoded table catalog (475 pairs), the client event taxonomy, and sample decodes. |
@@ -82,10 +87,12 @@ python -m unittest discover -s tests -v
 ```
 
 Runs every module's self-test (NIST vectors, the envelope vector, simulated pairings)
-and end-to-end tests that start the game server and drive it with
-`tools/fake_client.py`: handshake, pairing auto-detect, message reassembly, `KeyEnc`
-replies. Needs no game client or game data. GitHub Actions runs it on Linux and
-Windows for every push.
+and end-to-end tests that (a) start the crypto game server and drive it with
+`tools/fake_client.py` (handshake, pairing auto-detect, message reassembly, `KeyEnc`
+replies) and (b) start the three-role scaffold (Lobby / Character / Region) and drive it
+with `tools/fake_role_client.py` (handoff chain, opcode routing, and the Character store
+persisting across connections and restarts). Needs no game client or game data. GitHub
+Actions runs it on Linux and Windows for every push.
 
 ## Dependencies
 

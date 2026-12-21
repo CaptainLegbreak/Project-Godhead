@@ -18,6 +18,14 @@ SELF_TESTS = [
     ('server/eso_protocol.py', [], 'all self-tests passed'),
     ('server/eso_pairing.py', ['--self-test'], 'all self-tests passed'),
     ('server/eso_lobby.py', ['--self-test'], 'all self-tests passed'),
+    ('server/eso_accounts.py', ['--self-test'], 'self-test passed'),
+    # three-role split
+    ('server/eso_config.py', ['--self-test'], 'self-test passed'),
+    ('server/eso_transport.py', ['--self-test'], 'all self-tests passed'),
+    ('server/eso_lobby_server.py', ['--self-test'], 'self-test passed'),
+    ('server/eso_char_server.py', ['--self-test'], 'self-test passed'),
+    ('server/eso_region_server.py', ['--self-test'], 'self-test passed'),
+    ('server/eso_orchestrator.py', ['--self-test'], 'self-test passed'),
     ('tools/ingest_plaintext.py', ['--self-test'], 'self-test PASSED'),
 ]
 

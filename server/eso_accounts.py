@@ -23,6 +23,7 @@ local and gitignored.
 import os
 import sqlite3
 import sys
+import threading
 import time
 
 # Amaranth-facing enums (data, easy to extend; not retail-accurate restrictions).
@@ -69,11 +70,14 @@ class StoreError(ValueError):
 
 class AccountStore:
     def __init__(self, path=":memory:"):
-        self.db = sqlite3.connect(path)
+        # check_same_thread=False + a lock: the role server (server/eso_transport.py)
+        # handles each connection on its own thread but shares one store.
+        self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
         self.db.commit()
+        self._lock = threading.RLock()
 
     def close(self):
         self.db.close()
@@ -112,16 +116,17 @@ class AccountStore:
         if not self.db.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
             raise StoreError(f"no account id {account_id}")
         zone = zone or STARTER_ZONE[alliance]
-        slot = self._next_slot(account_id)
-        try:
-            cur = self.db.execute(
-                "INSERT INTO characters(account_id,name,race,cls,alliance,level,zone,slot,created_at)"
-                " VALUES(?,?,?,?,?,?,?,?,?)",
-                (account_id, name, race, cls, alliance, level, zone, slot, int(time.time())))
-            self.db.commit()
-        except sqlite3.IntegrityError as e:
-            raise StoreError(f"character name {name!r} is taken" if "name" in str(e) else str(e))
-        return cur.lastrowid
+        with self._lock:  # slot allocation + insert must be atomic across connections
+            slot = self._next_slot(account_id)
+            try:
+                cur = self.db.execute(
+                    "INSERT INTO characters(account_id,name,race,cls,alliance,level,zone,slot,created_at)"
+                    " VALUES(?,?,?,?,?,?,?,?,?)",
+                    (account_id, name, race, cls, alliance, level, zone, slot, int(time.time())))
+                self.db.commit()
+            except sqlite3.IntegrityError as e:
+                raise StoreError(f"character name {name!r} is taken" if "name" in str(e) else str(e))
+            return cur.lastrowid
 
     def _next_slot(self, account_id):
         r = self.db.execute("SELECT COALESCE(MAX(slot),-1)+1 AS s FROM characters WHERE account_id=?",
