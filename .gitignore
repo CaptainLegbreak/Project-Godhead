@@ -20,6 +20,7 @@ data/samples/
 *.pem
 *.key
 server/server_static_key.json
+server/pairing_detected.json
 
 # --- python cruft -----------------------------------------------------------
 __pycache__/
@@ -33,3 +34,8 @@ __pycache__/
 !data/events/
 !data/events/*.txt
 !data/README.md
+
+# --- local run output (scripts/AUTO_RUN.bat logs, atomic-write temp files) ---
+*.log
+auto_run_log.txt
+*.json.tmp

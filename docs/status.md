@@ -23,9 +23,12 @@ Honest state of the project, so nobody plans around false hope.
 Run the local test (`scripts/AUTO_RUN.bat`), install the server-static public key
 with `tools/eso_replace_pubkey.py`, and get the game server to log
 `*** NS ENVELOPE OK`. That one line validates the crypto model against the real
-client (not just test vectors) — the last unproven assumption. If the first frame
-doesn't decode, permute the two pairing knobs (`CKEY_WIRE_INDEX` / the `0x08` block
-order); both are one-liners.
+client (not just test vectors) — the last unproven assumption. The two pairing
+knobs no longer need hand-permuting: if the configured pairing doesn't decode the
+first frame, the server searches all of them (`server/eso_pairing.py`) and logs
+`[pairing] *** DETECTED`. If nothing matches, the pubkey patch most likely lost the
+race; the per-connection `captures/v2_<ts>_handshake.json` lets that run be analysed
+offline. Tested end to end against `tools/fake_client.py` with non-default pairings.
 
 ## After that — the buildout (where the real remaining work is)
 
@@ -33,7 +36,9 @@ order); both are one-liners.
   traffic → message/opcode catalog).
 - **Implement the lobby / character-select handlers** — character list, realm
   selection, enter-world request. This is the nearest point to "load into a
-  server."
+  server." The framework is in place (`server/eso_lobby.py`: stream reassembly,
+  `@handler(opcode)` dispatch, `KeyEnc` replies, unhandled-opcode summaries); what's
+  missing is the opcode meanings, which come from the catalog above.
 - **World entry.** Respond to the enter-world sequence so a character loads into a
   zone — i.e. implement enough of the world/zone server messages (entity/object
   state, spawn, movement) to satisfy the client's load sequence. Long horizon.
