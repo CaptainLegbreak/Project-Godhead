@@ -12,20 +12,28 @@ Honest state of the project, so nobody plans around false hope.
   against a localhost endpoint.
 - **Frame + serialization layers.** The outer frame format and the inner NS
   message envelope are mapped and round-trip-tested (`server/eso_protocol.py`).
-- **Channel crypto — resolved and implemented.** RFC-5114 DH,
-  `KeyDec/KeyEnc = SHA256(minBE(Shared_static)‖minBE(Shared_ephemeral))`,
-  AES-256-CTR with IV=V (`docs/channel-crypto.md`). Implemented clean-room in
-  `server/eso_crypto.py`, wired into the game server, and passing FIPS/NIST
-  self-tests plus a two-sided dry run.
+- **Channel crypto structure — mapped from the client image.** RFC-5114 DH group,
+  `key = SHA256(input)`, AES-256-**CFB** (IV=V), and the `0x11` frame format are all
+  confirmed from the disassembly (`docs/channel-crypto.md`). The crypto primitives
+  (DH, SHA-256, AES) are implemented clean-room in `server/eso_crypto.py` and pass
+  FIPS/NIST self-tests.
 
-## Next milestone — first validated encrypted frame
+## Blocked — the channel key (the honest headline)
 
-Run the local test (`scripts/AUTO_RUN.bat`), install the server-static public key
-with `tools/eso_replace_pubkey.py`, and get the game server to log
-`*** NS ENVELOPE OK`. That one line validates the crypto model against the real
-client (not just test vectors) — the last unproven assumption. If the first frame
-doesn't decode, permute the two pairing knobs (`CKEY_WIRE_INDEX` / the `0x08` block
-order); both are one-liners.
+A local server **cannot complete the encrypted channel from wire data alone.** The
+key is `SHA256(input)` where `input` is not reconstructable from the handshake the
+server sees. Searched and ruled out: ephemeral agreements in all encodings/modes,
+their combinations, the 28 live in-memory AES keys, and (new) single-element
+transcript concatenations — `tools/channel_key_search.py`, 4600 hypotheses, all
+random; see `docs/channel-key-search.md`. No run has produced `NS ENVELOPE OK`.
+
+The input almost certainly includes a secret not on the wire (a client-side static
+key, or a server static key only ZeniMax holds). The remaining avenues — a runtime
+read of the hash input in the client past its anti-tamper protector, or the
+degenerate-ephemeral probe (`server/eso_degen.py`) to confirm the *encoding* — are
+work on your own machine and your call; this repo does not automate them. Treat the
+channel as out of reach for a wire-only server until the input is known, and build
+the layers below that do not depend on it.
 
 ## After that — the buildout (where the real remaining work is)
 

@@ -1,6 +1,20 @@
 #!/usr/bin/env python3
 r"""eso_crypto.py -- clean-room ESO lobby channel crypto (offline, stdlib only).
 
+!!! MODEL CAVEAT (added after the client disassembly; see ../docs/channel-crypto.md)
+    The key-derivation and cipher MODEL in this file --
+    KeyDec/KeyEnc = SHA256(minBE(static) || minBE(ephemeral)), AES-256-CTR, IV=V,
+    with a patched server-static pubkey -- was the ORIGINAL hypothesis and is
+    CONTRADICTED by the client image: the client uses key = SHA256(input) with a
+    single input (no static||ephemeral split), AES-256-**CFB** (not CTR), and has no
+    baked server-static channel pubkey to patch. The input is not reconstructable
+    from wire data (channel UNSOLVED). This module is kept as a correct, self-tested
+    crypto toolkit (DH, AES block, CTR, SHA-256 via hashlib) and as a record of the
+    earlier model -- NOT as a description of the live channel. For the confirmed
+    facts and the CFB-based offline search, see ../docs/channel-crypto.md and
+    ../tools/channel_key_search.py.
+
+
 Implements the lobby handshake key agreement and channel cipher for a LOCAL server
 talking to the owner's own client. Written from our own static RE of the current
 build (see docs/channel-crypto.md) and cross-checked against the algorithm described

@@ -8,17 +8,15 @@ client you own. They serve local data and connect to nothing.
   `/realm/public_realms`, and `/announcement`. Gets the client to the
   character-select screen against a localhost endpoint. Needs a local
   `cert.pem`/`key.pem` (self-signed; add your CA to the client's cert bundle).
-- `eso_crypto.py` — clean-room lobby channel crypto: RFC-5114 1024-bit MODP DH,
-  the `KeyDec/KeyEnc = SHA256(minBE(Shared_static)‖minBE(Shared_ephemeral))`
-  derivation, **AES-256-CTR with IV=V**, a from-scratch AES, and a server-static
+- `eso_crypto.py` — clean-room crypto primitives: RFC-5114 1024-bit MODP DH,
+  a from-scratch AES-256, SHA-256, and a server-static
   keypair + 128-byte public key. Run `python3 -I eso_crypto.py` for the self-tests
-  (NIST FIPS-197 + SP800-38A CTR vectors, DH symmetry, key derivation, and a full
+  (NIST FIPS-197 + SP800-38A vectors, DH symmetry, key derivation, and a full
   two-sided channel round-trip). Spec: `../docs/channel-crypto.md`.
 - `eso_gameserver.py` — local lobby/game server on port 24507. Parses the client's
   `0x30` (5 DH public keys), derives `KeyDec/KeyEnc` exactly via
   `eso_crypto.LobbyChannel`, replies `0x13 + 0x08` (ephemeral public keys + the
-  16-byte `V`), then decrypts client→server traffic with `KeyDec` (continuous
-  AES-256-CTR), parses the NS envelope, and logs plaintext to
+  16-byte `V`), then attempts to decrypt client→server traffic, parses the NS envelope, and logs plaintext to
   `captures/v2_*_ctx_plain.txt` for `../tools/ingest_plaintext.py`. Persists one
   static keypair to `server_static_key.json` (gitignored). Two pairing details
   still default to the reference order and are one-line knobs at the top of the
@@ -48,7 +46,13 @@ client you own. They serve local data and connect to nothing.
 5. The server's first decrypted client frame logs `*** NS ENVELOPE OK … opcode=0x41xx`.
 6. `python ../tools/ingest_plaintext.py captures/v2_<ts>_ctx_plain.txt` → the message catalog.
 
-The crypto is implemented and self-tested, so a live run either brings up a real
+NB: the `KeyDec/KeyEnc = SHA256(static‖ephemeral)` + AES-CTR model in this file
+predates the client disassembly and **does not match the client** (which uses
+`SHA256(input)` + AES-**CFB**, with an input not on the wire — see
+`../docs/channel-crypto.md`). The module is retained as a validated crypto toolkit
+and a record of the earlier hypothesis.
+
+Historically the intent was that a live run either brings up a real
 decrypted channel or pinpoints which pairing assumption is off. Captures land in
 `captures/` (gitignored), with passwords redacted. The full basis is in
 `../docs/channel-crypto.md`.
