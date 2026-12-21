@@ -5,10 +5,13 @@ environment for **The Elder Scrolls Online**, using the real game client. This i
 offline analysis and interoperability work on a client the author owns; nothing
 here connects to or interferes with the live service.
 
-> **Status:** the asset/data pipeline is working and usable; the lobby channel
-> crypto is solved and implemented, and the local login + lobby servers run. The
-> remaining work is validating the channel against the real client and then
-> building out the message/world layer. See [`docs/status.md`](docs/status.md).
+> **Status:** the asset/data pipeline is working and usable, and the local login +
+> lobby servers run and reach character-select. The lobby channel's *structure* is
+> mapped from the client image (DH group, `SHA256(input)` KDF, AES-256-**CFB**, the
+> `0x11` frame), but the channel is **not solved**: the key derivation depends on a
+> secret that isn't on the wire, so a wire-only local server cannot complete the
+> encrypted channel. See [`docs/channel-crypto.md`](docs/channel-crypto.md) and
+> [`docs/status.md`](docs/status.md) for the honest state and what's been ruled out.
 
 ## Bring your own client
 
@@ -35,14 +38,15 @@ Not affiliated with or endorsed by ZeniMax Online Studios / Bethesda. See `NOTIC
 
 | Path | What it is |
 |------|------------|
-| `server/eso_crypto.py` | Clean-room lobby channel crypto: RFC-5114 DH, the key derivation, AES-256-CTR. NIST-validated self-tests. |
+| `server/eso_crypto.py` | Clean-room crypto primitives (RFC-5114 DH, SHA-256, AES-256; NIST-validated). NB: its CTR + static-key *model* predates the client RE and does not match the client — see `docs/channel-crypto.md`. |
 | `server/eso_protocol.py` | Wire serialization (big-endian reader/writer) + the inner NS message envelope. |
 | `server/eso_server.py` | Local auth/realm server (gets the client to character-select). |
 | `server/eso_gameserver.py` | Local lobby/game server: completes the handshake and decrypts the channel. |
 | `tools/mnf.py` / `tools/dat.py` | `.mnf` archive index parser; `.dat` sub-file extractor (Oodle). |
 | `tools/eso_dump.py` / `tools/table_dump.py` / `tools/decomp_one.py` | Data-table decoders → JSON. |
 | `tools/ingest_plaintext.py` | Turns a decrypted-channel capture into a message/opcode catalog. |
-| `tools/eso_replace_pubkey.py` | Points the client at a server-static key the local server holds. |
+| `tools/eso_replace_pubkey.py` | (Legacy hypothesis) installs a server-static pubkey into the client. The client has **no** baked server-static channel pubkey, so this does not complete the channel — kept for the login-RSA path and history. |
+| `tools/channel_key_search.py` | Offline search for the channel key from a local capture; `--self-test` proves it finds a planted key. Standing result: negative (`docs/channel-key-search.md`). |
 | `scripts/` | One-click local test harness (`AUTO_RUN.bat`). |
 | `data/` | Decoded table catalog (475 pairs), the client event taxonomy, and sample decodes. |
 | `docs/` | Archive format, wire protocol, channel crypto, record schema, architecture, status. |
@@ -53,8 +57,11 @@ Not affiliated with or endorsed by ZeniMax Online Studios / Bethesda. See `NOTIC
   sub-files, and extraction of all 475 data-table pairs from the depot — items,
   abilities, NPCs, animations, zones, and more. This is the foundation for
   asset/data modding and needs none of the netcode.
-- **The local channel crypto.** The lobby handshake and AES-256-CTR channel are
-  implemented and self-tested ([`docs/channel-crypto.md`](docs/channel-crypto.md)).
+- **Channel structure mapped (not solved).** The handshake, the `SHA256(input)`
+  KDF, the AES-256-CFB cipher, and the `0x11` frame are confirmed from the client
+  image; the crypto primitives are implemented and self-tested. The channel key
+  itself is **not derivable from wire data** — see
+  [`docs/channel-crypto.md`](docs/channel-crypto.md).
 
 ## Usage (asset tools)
 
