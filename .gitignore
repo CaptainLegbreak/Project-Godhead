@@ -39,3 +39,7 @@ __pycache__/
 *.log
 auto_run_log.txt
 *.json.tmp
+
+# --- local account/character DB (never commit) -----------------------------
+*.db
+server/*.db
