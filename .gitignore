@@ -33,3 +33,7 @@ __pycache__/
 !data/events/
 !data/events/*.txt
 !data/README.md
+
+# local account/character DB
+*.db
+server/*.db
