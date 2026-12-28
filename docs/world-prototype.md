@@ -41,3 +41,10 @@ provides a simple synchronization baseline; later updates can add tick schedulin
 movement time budgets, collision, interest management, and push replication. A
 server bound to a LAN interface currently has no authentication or encryption, so
 the stand-in protocol should only be run on a trusted LAN.
+
+## First-login spawn
+
+`ESO_WORLD_SPAWN=x,y,z` (or `Config(spawn=(x, y, z))`) sets where a character
+stands the first time it enters. Later logins use the saved position. The
+independent Amaranth client treats one Region unit as 0.1 m, so the 10-unit limit
+is one metre per update.

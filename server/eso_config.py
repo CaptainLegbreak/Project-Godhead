@@ -37,6 +37,7 @@ class Config:
         self.lobby_port = self._port('lobby_port', 'ESO_LOBBY_PORT', overrides)
         self.char_port = self._port('char_port', 'ESO_CHAR_PORT', overrides)
         self.region_port = self._port('region_port', 'ESO_REGION_PORT', overrides)
+        self.spawn = self._spawn(overrides.get('spawn') or os.environ.get('ESO_WORLD_SPAWN') or (0, 0, 0))
         self.db_path = overrides.get('db_path') or os.environ.get('ESO_DB_PATH') or DEFAULTS['db_path']
 
     @staticmethod
@@ -46,6 +47,15 @@ class Config:
         if os.environ.get(env):
             return int(os.environ[env])
         return DEFAULTS[key]
+
+    @staticmethod
+    def _spawn(value):
+        """First-login position in Region units: 'x,y,z' or a 3-sequence of integers."""
+        parts = value.split(',') if isinstance(value, str) else value
+        spawn = tuple(int(v) for v in parts)
+        if len(spawn) != 3:
+            raise ValueError('spawn needs exactly three integers: x,y,z')
+        return spawn
 
     def char_endpoint(self):
         return (self.host, self.char_port)
@@ -64,6 +74,7 @@ def _selftest():
         (DEFAULTS['host'], 24500, 24510, 24520), c
     c2 = Config(host='0.0.0.0', lobby_port=1, char_port=2, region_port=3, db_path=':memory:')
     assert c2.char_endpoint() == ('0.0.0.0', 2) and c2.region_endpoint() == ('0.0.0.0', 3)
+    assert c.spawn == (0, 0, 0) and Config(spawn='1, -2,3').spawn == (1, -2, 3)
     os.environ['ESO_LOBBY_PORT'] = '34500'
     try:
         assert Config().lobby_port == 34500

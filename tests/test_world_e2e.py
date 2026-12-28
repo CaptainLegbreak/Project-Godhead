@@ -7,12 +7,14 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'server'))
 
+import eso_accounts
 import eso_char_server
 import eso_config
 import eso_orchestrator
 import eso_protocol
 import eso_region_server
 import eso_transport
+import eso_world
 
 
 def configuration(db_path):
@@ -99,6 +101,24 @@ class WorldE2E(unittest.TestCase):
             a.close(); b.close()
         finally:
             orch.stop()
+
+
+class SpawnTest(unittest.TestCase):
+    def test_first_login_uses_spawn_then_saved_position(self):
+        store = eso_accounts.AccountStore(':memory:')
+        try:
+            aid = store.create_account("spawn")
+            cid = store.create_character(aid, 'Spawn Test', 'Nord', 'Sorcerer', 'Ebonheart Pact')
+            world = eso_world.World(store, spawn=(8840, 1095, 7110))
+            a = object()
+            p = world.enter(world.issue(cid), a)
+            self.assertEqual((p['x'], p['y'], p['z']), (8840, 1095, 7110))
+            world.move(a, 8845, 1095, 7110)
+            world.leave(a)
+            p = world.enter(world.issue(cid), object())
+            self.assertEqual(p['x'], 8845)
+        finally:
+            store.close()
 
 
 if __name__ == '__main__':
