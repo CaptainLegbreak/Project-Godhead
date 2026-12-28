@@ -203,6 +203,9 @@ class _RoleHandler(socketserver.StreamRequestHandler):
                     self.wfile.write(out)
                 self.wfile.flush()
         finally:
+            on_disconnect = srv.context.get('on_disconnect')
+            if on_disconnect:
+                on_disconnect(session)
             for line in session.summary():
                 srv.log(line)
 

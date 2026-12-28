@@ -144,7 +144,9 @@ def on_create(session, msg):
 def on_delete(session, msg):
     """0x0116: REAL. Delete a character by id. Replies a local ack (u8 ok)."""
     cid = eso_protocol.ByteReader(msg.payload).u64()
-    ok = _store(session).delete_character(cid)
+    char = _store(session).get_character(cid)
+    ok = bool(char and char['account_id'] == session.state.get('account_id')
+              and _store(session).delete_character(cid))
     session.log(f'  [char] 0x0116 delete id={cid} -> {"ok" if ok else "not found"}')
     session.send(msg.stream_id, CHAR_DELETE, b'\x01' if ok else b'\x00')
 
@@ -158,13 +160,14 @@ def on_request_world(session, msg):
     cid = eso_protocol.ByteReader(msg.payload).u64()
     char = _store(session).get_character(cid)
     w = eso_protocol.ByteWriter()
-    if not char:
+    if not char or char['account_id'] != session.state.get('account_id'):
         w.u8(0)
         eso_transport.write_str(w, f'no character id {cid}')
         session.send(msg.stream_id, CHAR_REQUEST_WORLD, w.bytes())
         return
     host, port = session.context['region_endpoint']
-    q1, q2 = secrets.randbits(64), secrets.randbits(64)
+    world = session.context.get('world')
+    q1, q2 = world.issue(cid) if world else (secrets.randbits(64), secrets.randbits(64))
     w.u8(1)
     eso_transport.write_str(w, host)
     w.u16(port)
