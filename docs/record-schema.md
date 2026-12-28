@@ -1,31 +1,19 @@
 # Record schema — status
 
-## What's solid
+## Verified collection links
 
-Table extraction is reliable: for every `FAFAEBEB`/`FBFBECEC` pair we can
-decompress the stream, split it into per-record byte ranges via the `FBFBECEC`
-index, and recover the **embedded name strings** correctly. The per-table name
-inventories in `data/samples/` are trustworthy on that basis.
+[Pair 300 audit](pair300.md) documents the five child lists in pair 270,
+the variable-length pair 300 body, and parent checks against pairs 299
+and 301. Run [the read-only parser](../tools/audit300.py) on local exports.
+The audit runs independently of the server and has no runtime dependencies beyond Python.
 
-## What's NOT solved
+## Scope
 
-The **field-level record schema** — i.e. decoding each record's binary fields
-into typed, labelled values (IDs, cross-references, float parameters) — is not
-decoded. A first pass assumed a uniform `[header][pascal-string name][float32
-params]` layout; it held for a hand-picked record but **failed across the full
-table** (headers are not a fixed length, and the trailing bytes do not parse as
-a consistent float array). So:
-
-- Treat `data/samples/*.txt` as **string inventories**, not schemas.
-- Do not rely on any field offsets/types — they haven't been established.
-
-## What it would take
-
-Proper RE of the `FAFAEBEB` record format per table: determine the header
-layout, how the `FBFBECEC` index's flags describe field types, and how records
-cross-reference other tables (e.g. a creature in pair 30 pointing at an
-animation set in pair 24 and attachment points in 25/26). This is real work and
-is the prerequisite for *editing* records rather than just reading their names.
+The FA/FB record boundaries and embedded names are useful starting points.
+A uniform header, Pascal string and trailing float array failed across the
+full table. Use table-specific layouts and validate references against
+both the collection list and the target record. Preserve unresolved bytes
+when researching new fields. Other tables may use different layouts.
 
 ## Note on animations specifically
 
