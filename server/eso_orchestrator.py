@@ -23,6 +23,7 @@ import eso_config         # noqa: E402
 import eso_char_server    # noqa: E402
 import eso_lobby_server   # noqa: E402
 import eso_region_server  # noqa: E402
+import eso_world          # noqa: E402
 
 
 class Orchestrator:
@@ -32,15 +33,17 @@ class Orchestrator:
         self.config = config or eso_config.Config()
         self.log = log
         self.store = store or eso_accounts.AccountStore(self.config.db_path)
+        self.world = eso_world.World(self.store)
         self.lobby = eso_lobby_server.build_server(self.config, log=log)
         self.char = eso_char_server.build_server(self.config, store=self.store, log=log)
-        self.region = eso_region_server.build_server(self.config, log=log)
+        self.region = eso_region_server.build_server(self.config, world=self.world, log=log)
         self.roles = (self.lobby, self.char, self.region)
         # Advertise the ACTUALLY-bound endpoints (ports may be ephemeral, e.g. 0 in tests),
         # not the configured ones, so the Lobby->Character and Character->Region handoffs
         # point at the live listeners.
         self.lobby.context['char_endpoint'] = (self.char.host, self.char.port)
         self.char.context['region_endpoint'] = (self.region.host, self.region.port)
+        self.char.context['world'] = self.world
 
     def start(self):
         for r in self.roles:

@@ -98,7 +98,7 @@ def run_flow(lobby_ep, char_ep, region_ep, account='LocalPlayer', out=print):
     assert [c['name'] for c in roster2] == [CHARS[0][0]], roster2
     cc.close()
 
-    # 3) Region: hand over with the two QWORDs (stub world entry)
+    # 3) Region: hand over and exercise the independent local world protocol.
     region_ep = region_ep or (rw['host'], rw['port'])
     out(f'[region] connect {region_ep} -> 0x0100 (handoff QWORDs)')
     rc = eso_transport.RoleClient(*region_ep)
@@ -107,6 +107,13 @@ def run_flow(lobby_ep, char_ep, region_ep, account='LocalPlayer', out=print):
         eso_region_server.build_region_first(*rw['handoff'])).payload)
     assert ack['accepted'], ack
     out(f'[region] 0x0100 ack -> {ack["message"]}')
+    moved = eso_region_server.parse_move(rc.request(
+        eso_region_server.LOCAL_MOVE, eso_region_server.build_move(1, 0, 0)).payload)
+    assert moved['ok'], moved
+    snap = eso_region_server.parse_snapshot(rc.request(eso_region_server.LOCAL_SNAPSHOT).payload)
+    assert snap['ok'] and snap['points'], snap
+    out(f'[region] local move -> ({moved["x"]},{moved["y"]},{moved["z"]}); '
+        f'snapshot has {len(snap["points"])} player(s)')
     rc.close()
     return True
 
