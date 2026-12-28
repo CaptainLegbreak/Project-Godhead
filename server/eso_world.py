@@ -13,9 +13,10 @@ class WorldError(ValueError):
 
 
 class World:
-    def __init__(self, store, token_lifetime=60):
+    def __init__(self, store, token_lifetime=60, spawn=(0, 0, 0)):
         self.store = store
         self.token_lifetime = token_lifetime
+        self.spawn = tuple(spawn)
         self.lock = threading.RLock()
         self.tokens = {}
         self.online = {}
@@ -48,8 +49,8 @@ class World:
                 if character is None:
                     raise WorldError('character no longer exists')
                 self.store.db.execute(
-                    'INSERT OR IGNORE INTO world_positions(character_id) VALUES(?)',
-                    (character_id,))
+                    'INSERT OR IGNORE INTO world_positions(character_id,x,y,z) VALUES(?,?,?,?)',
+                    (character_id, *self.spawn))
                 self.store.db.commit()
             self.online[session] = character_id
             return self.position(character_id)
