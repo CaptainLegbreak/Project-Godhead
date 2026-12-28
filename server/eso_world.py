@@ -19,6 +19,7 @@ class Arena:
     """One loaded world: its creatures, and the players standing in it."""
     MAX_HP, REGEN, REGEN_DELAY, DOWN = 100.0, 1.5, 5.0, 4.0
     COOLDOWN, DAMAGE = 0.5, (16, 26)
+    FREE = 5.0            # seconds nothing can hold a player again
 
     def __init__(self, number, spawn, specs, nav):
         self.number, self.spawn = number, tuple(spawn)
@@ -27,27 +28,31 @@ class Arena:
 
     def join(self, cid, pos, name=''):
         self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
-                             'back': None, 'swing': 0.0}
+                             'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0}
 
     def tick(self, dt, now):
         for p in self.players.values():
             if p['back'] is not None:
                 if now >= p['back']:
-                    p.update(hp=self.MAX_HP, back=None, pos=self.spawn, life=(p['life'] + 1) % 256)
+                    p.update(hp=self.MAX_HP, back=None, held=0.0, pos=self.spawn, life=(p['life'] + 1) % 256)
             elif now - p['hurt'] > self.REGEN_DELAY:
                 p['hp'] = min(self.MAX_HP, p['hp'] + self.REGEN * dt)
         alive = {i: p['pos'] for i, p in self.players.items() if p['back'] is None}
-        for cid, amount in self.sim.tick(dt, now, alive):
+        self.sim.stance = {i: p['stance'] for i, p in self.players.items()}
+        for cid, amount, hold in self.sim.tick(dt, now, alive):
             p = self.players[cid]
+            if hold and now >= p['free']:
+                p['held'], p['free'] = now + hold, now + hold + self.FREE
             p['hp'], p['hurt'] = max(0.0, p['hp'] - amount), now
             if p['hp'] <= 0 and p['back'] is None:
                 p['back'] = now + self.DOWN
 
     def strike(self, cid, creature_id, now):
         p = self.players[cid]
-        if p['back'] is not None or now < p['swing']:
+        if p['back'] is not None or now < p['swing'] or now < p['held']:
             return 0
         p['swing'] = now + self.COOLDOWN
+        self.sim.stance[cid], self.sim.now = p['stance'], now
         return self.sim.strike(creature_id, cid, p['pos'], self.sim.rng.uniform(*self.DAMAGE))
 
 
@@ -178,14 +183,23 @@ class World:
             arena, cid = self._in(session)
             return arena.strike(cid, creature_id, time.monotonic())
 
-    def state(self, session):
-        """(own record, [(id, name, position, down)], creatures) for the session's world."""
+    def stance(self, session, flags):
         with self.lock:
             arena, cid = self._in(session)
-            return (dict(arena.players[cid]),
-                    [(i, p['name'], p['pos'], p['back'] is not None)
+            arena.players[cid]['stance'] = flags & (eso_creatures.CROUCH | eso_creatures.BLOCK)
+
+    def state(self, session):
+        """(own record, [(id, name, position, 1 down | 2 crouched | 4 blocking)], creatures) for the session's world."""
+        with self.lock:
+            arena, cid = self._in(session)
+            me = dict(arena.players[cid])
+            me['flags'] = (int(time.monotonic() < me['held'])
+                           | arena.sim.noticed(cid, me['pos']) << 1)
+            return (me,
+                    [(i, p['name'], p['pos'], int(p['back'] is not None) | p['stance'] << 1)
                      for i, p in sorted(arena.players.items())],
-                    [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp), c.state, c.seq)
+                    [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp), c.state, c.seq, c.move,
+                      (int(c.spot[0]), int(c.spot[1])) if c.state == eso_creatures.WINDUP else None)
                      for c in arena.sim.creatures.values()])
 
     def start(self):

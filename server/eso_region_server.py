@@ -32,6 +32,7 @@ LOCAL_SNAPSHOT = 0x7002
 LOCAL_WORLD = 0x7003        # choose a numbered world, get the creature list
 LOCAL_STATE = 0x7004        # own health, other players, creature states
 LOCAL_STRIKE = 0x7005       # hit one creature
+LOCAL_STANCE = 0x7006       # 1 = crouched, 2 = blocking
 
 registry = eso_transport.Registry('region')
 
@@ -128,7 +129,7 @@ def on_state(session, msg):
         me, players, creatures = session.context['world'].state(session)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STATE, e)
-    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life'])
+    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags'])
     w.buf += struct.pack('>iii', *me['pos'])
     w.u16(len(players))
     for cid, name, pos, down in players:
@@ -137,7 +138,9 @@ def on_state(session, msg):
         w.buf += struct.pack('>iiiB', *pos, down)
     w.u16(len(creatures))
     for c in creatures:
-        w.buf += struct.pack('>HiiihHBB', *c)
+        w.buf += struct.pack('>HiiihHBBB', *c[:-1])
+        if c[-1]:       # during a warning: the marked spot
+            w.buf += struct.pack('>ii', *c[-1])
     session.send(msg.stream_id, LOCAL_STATE, w.bytes())
 
 
@@ -150,6 +153,17 @@ def on_strike(session, msg):
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STRIKE, e)
     session.send(msg.stream_id, LOCAL_STRIKE, struct.pack('>BH', 1, dealt))
+
+
+@registry.handler(LOCAL_STANCE, 'local_stance')
+def on_stance(session, msg):
+    try:
+        if len(msg.payload) != 1:
+            raise eso_world.WorldError('stance needs one byte')
+        session.context['world'].stance(session, msg.payload[0])
+    except eso_world.WorldError as e:
+        return _refuse(session, msg, LOCAL_STANCE, e)
+    session.send(msg.stream_id, LOCAL_STANCE, b'\x01')
 
 
 def build_server(config, world=None, log=None):

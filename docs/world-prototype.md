@@ -57,8 +57,9 @@ positions are signed 32-bit, 0.1 m.
 | Opcode | Request | Reply after the leading ok byte |
 |---|---|---|
 | `0x7003` | `u32` world number | position, then `u16` count of (`u16` id, type, name, `u8` hostile, `u16` health) |
-| `0x7004` | empty | own `u16` health, `u8` life counter, position; players (`u64` id, name, position, `u8` down); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, `u8` attack counter) |
+| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, then 0-2 for unseen / nearly seen / hunted), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
 | `0x7005` | `u16` creature id | `u16` damage dealt, 0 for a miss |
+| `0x7006` | `u8` stance: 1 crouched, 2 blocking | `u8` 1 |
 
 One server holds any number of worlds, and each character keeps a position per world. Creatures
 think ten times a second while someone is in their world. The server decides hits, damage, death
@@ -70,3 +71,19 @@ updates arrive, or which way an attacker faces.
 - `ESO_WORLD_DATA`: folder with `N/spawn.txt` (`x,y,z` in 0.1 m) and `N/nav.bin` (`NAV1`, then
   little-endian `i16 x, i16 z, i32 y` per walkable 1 m cell). Without a grid, creatures walk
   straight and keep their height. These files are made locally and do not belong in this repository.
+
+## Creature behaviour
+
+`kinds.json` beside the world content files holds what a type shares: `kin`, `run`, `stroll`,
+`roam`, `stand_off` (archers), `polite` (stops for people) and `moves`. A creature's own entry wins,
+and may add a `route` of `[x, z]` points to patrol. See the top of `server/eso_creatures.py` for move shapes.
+
+- Standing players are noticed at 12 m; crouched ones at 10 m in front, 5 m to the side, not from behind.
+- Kin within 10 m join a fight, spread around the target and take turns with special moves.
+- A special move warns first. Blocking halves damage; a blocked heavy attack leaves the creature
+  off balance for 2 s. A bash (strike while blocking) stops moves marked `interrupt`.
+- After being held in place a player cannot be held again for 5 s.
+- A creature that loses its target runs home healed and cannot be hurt on the way.
+
+This is our own design, informed by public descriptions of how such games play. It is not retail server code.
+Not covered yet: stamina, so blocking is free; line of sight for noticing; allies healing or shielding each other.

@@ -38,7 +38,7 @@ class SimTest(unittest.TestCase):
         sim = ec.Sim([WOLF], rng=random.Random(1))
         hits = self.run_sim(sim, {7: (280, 50, 200)}, 6)
         self.assertTrue(hits)
-        self.assertEqual(set(hits), {(7, 10.0)})
+        self.assertEqual(set(hits), {(7, 10.0, 0)})
         c = sim.creatures[1]
         self.assertLess(sim.gap(c, 280, 200), c.reach + 1)
 
@@ -77,6 +77,129 @@ class SimTest(unittest.TestCase):
         self.run_sim(sim, {}, ec.RESPAWN + 1)
         self.assertEqual(sim.creatures[1].hp, 60)
 
+    # -- behaviour --
+
+    def fight(self, move, player, seconds=4, stance=0, **spec):
+        sim = ec.Sim([dict(WOLF, moves=[dict(move, every=99)], **spec)], rng=random.Random(1))
+        sim._rouse(sim.creatures[1], 7)
+        sim.creatures[1].ready = [0.0]
+        sim.stance = {7: stance}
+        states, hits, now = [], [], 0.0
+        while now < seconds:
+            hits += sim.tick(0.1, now, {7: player(now) if callable(player) else player})
+            states.append(sim.creatures[1].state)
+            now += 0.1
+        return sim, states, hits
+
+    def test_crouched_player_is_noticed_by_direction(self):
+        for yaw, gap, seen in ((0, 90, True), (0, 110, False), (1.57, 40, True), (1.57, 60, False),
+                               (3.14, 15, False)):
+            sim = ec.Sim([WOLF], rng=random.Random(1))
+            sim.creatures[1].yaw, sim.creatures[1].timer = yaw, 9
+            sim.stance = {7: ec.CROUCH}
+            sim.tick(0.1, 0, {7: (200, 50, 200 + gap)})
+            self.assertEqual(sim.creatures[1].target == 7, seen, (yaw, gap))
+
+    def test_kin_join_but_strangers_do_not(self):
+        sim = ec.Sim([WOLF, dict(WOLF, pos=[20, 5, 12]), dict(WOLF, pos=[20, 5, 12], type='bear'),
+                      dict(WOLF, pos=[20, 5, 2])], rng=random.Random(1))
+        sim.tick(0.1, 0, {7: (200, 50, 310)})
+        self.assertEqual([c.target for c in sim.creatures.values()], [7, 7, 0, 0])
+
+    def test_giving_up_heals_and_cannot_be_exploited(self):
+        sim = ec.Sim([WOLF], rng=random.Random(1))
+        sim.strike(1, 7, (210, 50, 200), 25)
+        self.run_sim(sim, {7: (300, 50, 200)}, 1)
+        c = sim.creatures[1]
+        sim.tick(0.1, 1.1, {7: (900, 50, 200)})
+        self.assertEqual((c.state, c.hp, c.target), (ec.RETURN, 60, 0))
+        self.assertEqual(sim.strike(1, 7, (c.x, 50, c.z), 25), 0)
+        self.run_sim(sim, {7: (900, 50, 200)}, 4, 1.2)
+        self.assertLess(sim.gap(c, 200, 200), 60)
+        self.assertNotEqual(c.state, ec.RETURN)
+
+    def test_circle_can_be_walked_out_of(self):
+        ring = {'shape': 'circle', 'size': 4, 'windup': 1.5, 'power': 3}
+        _, _, hits = self.fight(ring, (225, 50, 200), 2)
+        self.assertIn((7, 30.0, 0), hits)
+        _, _, hits = self.fight(ring, lambda now: (225 + now * 50, 50, 200), 2)
+        self.assertNotIn((7, 30.0, 0), hits)
+
+    def test_blocked_heavy_attack_leaves_it_reeling(self):
+        bite = {'shape': 'bite', 'windup': 1, 'power': 2, 'block': True, 'hold': 1}
+        sim, states, hits = self.fight(bite, (215, 50, 200), 1.5, ec.BLOCK)
+        self.assertEqual(hits, [(7, 10.0, 0)])
+        self.assertEqual(states[-1], ec.STUN)
+        sim, states, hits = self.fight(bite, (215, 50, 200), 1.2)
+        self.assertEqual(hits, [(7, 20.0, 1.0)])
+
+    def test_bash_interrupts_only_interruptible_moves(self):
+        for can in (True, False):
+            sim, states, _ = self.fight({'shape': 'bite', 'windup': 5, 'interrupt': can}, (215, 50, 200), 1, ec.BLOCK)
+            self.assertEqual(states[-1], ec.WINDUP)
+            sim.strike(1, 7, (215, 50, 200), 20)
+            self.assertEqual(sim.creatures[1].state, ec.STUN if can else ec.WINDUP)
+
+    def test_leap_lands_where_the_player_stood(self):
+        sim, _, hits = self.fight({'shape': 'leap', 'size': 2.5, 'min': 5, 'max': 12, 'windup': 1},
+                                  lambda now: (290, 50, 200 + now * 60), 1.2)
+        self.assertEqual(hits, [])
+        self.assertLess(sim.gap(sim.creatures[1], 290, 206), 25)
+
+    def test_only_one_of_a_pack_uses_a_big_move_at_a_time(self):
+        m = {'shape': 'circle', 'size': 4, 'windup': 1, 'every': 1}
+        sim = ec.Sim([dict(WOLF, pos=[20 + i, 5, 20], moves=[m]) for i in range(3)], rng=random.Random(1))
+        most = now = 0
+        while now < 20:
+            sim.tick(0.1, now, {7: (220, 50, 220)})
+            most = max(most, sum(c.state == ec.WINDUP for c in sim.creatures.values()))
+            now += 0.1
+        self.assertEqual(most, 1)
+
+    def test_pack_spreads_around_the_player(self):
+        sim = ec.Sim([dict(WOLF, pos=[20, 5, 20 + i / 2]) for i in range(3)], rng=random.Random(1))
+        self.run_sim(sim, {7: (280, 50, 200)}, 5)
+        c = list(sim.creatures.values())
+        self.assertTrue(all(sim.gap(a, b.x, b.z) > 10 for a in c for b in c if a is not b))
+
+    def test_archer_keeps_its_distance_and_walls_stop_arrows(self):
+        shot = {'shape': 'shot', 'max': 15, 'windup': 1}
+        sim, _, hits = self.fight(shot, (300, 50, 200), 2, stand_off=14)
+        self.assertEqual(hits, [(7, 10.0, 0)])
+        self.assertGreater(sim.gap(sim.creatures[1], 300, 200), 90)
+        nav = grid({(x, z) for x in range(10, 40) for z in range(10, 30)} - {(25, z) for z in range(10, 30)})
+        self.assertFalse(nav.clear(205, 205, 295, 205))
+        self.assertTrue(nav.clear(205, 205, 245, 205))
+
+    def test_patrol_walks_its_route_and_stops_for_people(self):
+        guard = {'type': 'guard', 'pos': [20, 5, 20], 'route': [[30, 20], [20, 20]], 'polite': True}
+        sim = ec.Sim([guard], rng=random.Random(1))
+        far, now = 0, 0.0
+        while now < 40:
+            sim.tick(0.1, now, {})
+            far = max(far, sim.creatures[1].x)
+            now += 0.1
+        self.assertGreater(far, 290)
+        c = sim.creatures[1]
+        here = (c.x + 15, 50, c.z)
+        self.run_sim(sim, {7: here}, 10, 40)
+        self.assertLess(sim.gap(c, here[0], here[2]), 20)
+        self.assertEqual(c.state, ec.IDLE)
+
+    def test_ambush_hits_harder_and_stuns(self):
+        sim = ec.Sim([dict(WOLF, health=200)], rng=random.Random(1))
+        sim.stance = {7: ec.CROUCH}
+        self.assertEqual(sim.strike(1, 7, (205, 50, 200), 20), 40)
+        self.assertEqual(sim.creatures[1].state, ec.STUN)
+
+    def test_kinds_fill_in_specs(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n, v in (('5.json', {'creatures': [WOLF]}), ('kinds.json', {'wolf': {'run': 7, 'health': 1}})):
+                with open(os.path.join(d, n), 'w') as f:
+                    json.dump(v, f)
+            s = ec.load_specs(os.path.join(d, '5.json'))[0]
+        self.assertEqual((s['run'], s['health']), (7, 60))
+
 
 class PlayerTest(unittest.TestCase):
     def test_death_blocks_actions_then_returns_to_spawn(self):
@@ -91,6 +214,15 @@ class PlayerTest(unittest.TestCase):
         a.tick(0.1, now + a.DOWN + 0.1)
         me = a.players[7]
         self.assertEqual((me['pos'], me['hp'], me['life']), ((0, 50, 0), 100.0, 1))
+
+    def test_a_held_player_cannot_strike_and_is_then_safe_for_a_while(self):
+        a = eso_world.Arena(1, (0, 50, 0), [dict(WOLF, health=500)], None)
+        a.join(7, (205, 50, 200))
+        a.sim.tick = lambda *_: [(7, 1.0, 1.0)]
+        a.tick(0.1, 10.0)
+        self.assertEqual(a.strike(7, 1, 10.5), 0)
+        a.tick(0.1, 11.1)
+        self.assertGreater(a.strike(7, 1, 11.2), 0)
 
     def test_attack_rate_is_limited(self):
         a = eso_world.Arena(1, (0, 50, 0), [dict(WOLF, health=500)], None)
@@ -155,6 +287,7 @@ class SharedFightE2E(unittest.TestCase):
         r = eso_protocol.ByteReader(c.request(region.LOCAL_STATE).payload)
         assert r.u8() == 1
         hp, life = r.u16(), r.u8()
+        r.u8()
         r.pos += 12
         names = []
         for _ in range(r.u16()):
@@ -162,7 +295,7 @@ class SharedFightE2E(unittest.TestCase):
             names.append(eso_transport.read_str(r))
             r.pos += 13
         n = r.u16()
-        rows = [struct.unpack('>HiiihHBB', r.remaining()[i * 20:i * 20 + 20]) for i in range(n)]
+        rows = [struct.unpack('>HiiihHBBB', r.remaining()[i * 21:i * 21 + 21]) for i in range(n)]
         return hp, life, names, rows
 
     def test_two_players_share_one_fight(self):

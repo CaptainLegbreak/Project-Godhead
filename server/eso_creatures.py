@@ -1,7 +1,17 @@
 """Server-side creatures for the independent Region world (original design, not retail behaviour).
 
 Units: 0.1 m, matching the local movement protocol. Spawns come from a content file the
-operator writes; the optional walk grid is baked by the client from locally converted data.
+operator writes; a kinds.json beside it holds what all creatures of one type share (speeds,
+kin, special moves). The optional walk grid is baked by the client from locally converted data.
+
+Special moves have a warning phase (WINDUP) with a shape:
+  bite    hits the target if still within `size`
+  circle  hits everyone within `size` of the creature
+  cone    hits everyone in front, up to `size`, in the direction it faced when it began
+  leap    lands where the target stood when it began; hits within `size` of that point
+  shot    hits the target if nothing blocks the line
+A `block` move leaves the creature reeling (STUN) when blocked. An `interrupt` move is
+stopped by a bash: a strike made while blocking.
 """
 import heapq
 import json
@@ -10,10 +20,14 @@ import os
 import random
 import struct
 
-IDLE, WALK, CHASE, ATTACK, STAGGER, DEAD = range(6)
+IDLE, WALK, CHASE, ATTACK, STAGGER, DEAD, WINDUP, STUN, RETURN = range(9)
+CROUCH, BLOCK = 1, 2      # player stance flags
 CELL = 10                 # one walk-grid cell = 1 m
 AGGRO, LEASH, GIVE_UP = 120, 450, 300
-RUN, STROLL = 52, 14      # units per second
+SNEAK_FRONT, SNEAK_SIDE, SNEAK_BEHIND = 100, 50, 0   # how near a crouched player is noticed
+CALL = 100                # kin this close join a fight
+RUN, STROLL = 67, 14      # units per second
+REEL, CALM = 2.0, 4.0     # seconds off balance; seconds it ignores players after giving up
 RESPAWN = 20.0
 
 
@@ -51,6 +65,14 @@ class Nav:
             return False
         dx, dz = b[0] - a[0], b[1] - a[1]
         return not (dx and dz) or ((a[0] + dx, a[1]) in self.cells and (a[0], a[1] + dz) in self.cells)
+
+    def clear(self, ax, az, bx, bz):
+        """True when every cell on the straight line can be walked (walls have no cells)."""
+        if not self.cells:
+            return True
+        n = int(math.hypot(bx - ax, bz - az) // 5) + 1
+        return all((int((ax + (bx - ax) * i / n) // CELL), int((az + (bz - az) * i / n) // CELL))
+                   in self.cells for i in range(1, n))
 
     def path(self, start, goal, limit=4000):
         """A* over the grid. Returns the cells after start; [] if there is no way."""
@@ -95,6 +117,29 @@ class Creature:
         self.yaw, self.state, self.timer = 0.0, IDLE, 0.0
         self.target, self.seq, self.hit_done = 0, 0, True
         self.path, self.repath = [], 0.0
+        self.kin = str(spec.get('kin', self.type))
+        self.run = float(spec.get('run', RUN / 10)) * 10
+        self.stroll = float(spec.get('stroll', STROLL / 10)) * 10
+        self.roam = float(spec.get('roam', 5)) * 10
+        self.stand_off = float(spec.get('stand_off', 0)) * 10   # archers stop this far away
+        self.polite = bool(spec.get('polite', False))           # stops for a player close by
+        self.route = [(float(x) * 10, float(z) * 10) for x, z in spec.get('route', [])]
+        self.leg, self.goal = 0, self.home
+        self.moves = [Move(m) for m in spec.get('moves', [])]
+        self.ready = [0.0] * len(self.moves)
+        self.move, self.spot, self.calm = 0, (self.x, self.z), 0.0   # move: 0 = plain attack
+
+
+class Move:
+    def __init__(self, m):
+        self.shape = m['shape']
+        if self.shape not in ('bite', 'circle', 'cone', 'leap', 'shot'):
+            raise ValueError(f'unknown move shape {self.shape!r}')
+        self.size = float(m.get('size', 3)) * 10
+        self.near, self.far = float(m.get('min', 0)) * 10, float(m.get('max', m.get('size', 3))) * 10
+        self.windup, self.every = float(m.get('windup', 1)), float(m.get('every', 8))
+        self.power, self.hold = float(m.get('power', 1)), float(m.get('hold', 0))
+        self.block, self.interrupt = bool(m.get('block', False)), bool(m.get('interrupt', False))
 
 
 class Sim:
@@ -104,6 +149,7 @@ class Sim:
     def __init__(self, specs, nav=None, rng=None):
         self.nav = nav or Nav()
         self.rng = rng or random.Random()
+        self.stance, self.now = {}, 0.0     # {player id: flags}, set by the caller
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
         for c in self.creatures.values():
             cell = self.nav.cell(c.x, c.z, 8)
@@ -154,77 +200,218 @@ class Sim:
     def _enter(self, c, state, timer=0.0):
         c.state, c.timer, c.path, c.repath = state, timer, [], 0.0
 
+    # -- noticing -----------------------------------------------------------------------
+
+    def sight(self, c, p, stance):
+        """How far this creature notices a player standing at p."""
+        if not stance & CROUCH:
+            return AGGRO
+        off = abs((math.atan2(p[0] - c.x, p[2] - c.z) - c.yaw + math.pi) % math.tau - math.pi)
+        return SNEAK_FRONT if off < math.pi / 4 else SNEAK_SIDE if off < math.pi * 0.65 else SNEAK_BEHIND
+
+    def noticed(self, pid, p):
+        """0 unseen, 1 close to being seen, 2 hunted."""
+        best = 0
+        for c in self.creatures.values():
+            if not c.hostile or c.state in (DEAD, RETURN):
+                continue
+            if c.target == pid:
+                return 2
+            if self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(pid, 0)) + 40 and abs(p[1] - c.y) < 60:
+                best = 1
+        return best
+
+    def _rouse(self, c, pid):
+        """Start hunting, and call kin that are near."""
+        for o in self.creatures.values():
+            if (o is c or (o.hostile and c.hostile and o.kin == c.kin and o.state in (IDLE, WALK)
+                           and self.gap(o, c.x, c.z) < CALL and self.now >= o.calm)) and not o.target:
+                o.target = pid
+                o.ready = [self.now + self.rng.uniform(1.5, 4) for _ in o.moves]
+                self._enter(o, CHASE)
+
+    def _give_up(self, c):
+        """Back home at a run, healed and out of reach until it gets there."""
+        c.target, c.hp = 0, c.max_hp
+        self._enter(c, RETURN, 20)
+
+    # -- fighting -----------------------------------------------------------------------
+
+    def _hurt(self, c, pid, power, hold, block, hits):
+        guard = self.stance.get(pid, 0) & BLOCK
+        hits.append((pid, c.damage * power * (0.5 if guard else 1), 0 if guard else hold))
+        return bool(guard and block)
+
+    def _land(self, c, m, players, hits):
+        """The end of a warning phase: who is still there?"""
+        if m.shape == 'leap':
+            cell = self.nav.cell(*c.spot)
+            if cell:
+                c.x, c.z = c.spot
+                c.y = self.nav.height(c.x, c.z, c.y)
+        blocked = False
+        for pid, p in players.items():
+            d = self.gap(c, p[0], p[2])
+            if abs(p[1] - c.y) > 40 or (m.shape in ('bite', 'shot') and pid != c.target):
+                continue
+            off = abs((math.atan2(p[0] - c.x, p[2] - c.z) - c.yaw + math.pi) % math.tau - math.pi)
+            if (d < (m.far + 30 if m.shape == 'shot' else m.size)
+                    and (m.shape != 'cone' or off < 0.6 or d < 8)
+                    and (m.shape != 'shot' or self.nav.clear(c.x, c.z, p[0], p[2]))):
+                blocked |= self._hurt(c, pid, m.power, m.hold, m.block, hits)
+        self._enter(c, STUN if blocked else CHASE, REEL if blocked else 0)
+
+    def _special(self, c, t, now):
+        """Begin a special move if one fits. Kin take turns: one warning per target at a time."""
+        d = self.gap(c, t[0], t[2])
+        if any(o.state == WINDUP and o.target == c.target and o.kin == c.kin for o in self.creatures.values()
+               if o is not c and not o.stand_off) and not c.stand_off:
+            return False
+        for i, m in enumerate(c.moves):
+            if now >= c.ready[i] and m.near <= d <= m.far and (
+                    m.shape not in ('leap', 'shot') or self.nav.clear(c.x, c.z, t[0], t[2])):
+                self._face(c, t[0], t[2])
+                c.ready[i] = now + m.every * self.rng.uniform(0.8, 1.3)
+                c.move, c.spot, c.seq = i + 1, (t[0], t[2]), (c.seq + 1) % 256
+                self._enter(c, WINDUP, m.windup)
+                return True
+        return False
+
+    def _beside(self, c, t):
+        """A place next to the target that the others hunting it leave free."""
+        pack = [o for o in self.creatures.values()
+                if o.target == c.target and o.state in (CHASE, ATTACK, WINDUP) and not o.stand_off]
+        k = pack.index(c) if c in pack else 0
+        if k == 0 or self.gap(c, t[0], t[2]) > 80:
+            return t[0], t[2]
+        a = math.atan2(pack[0].x - t[0], pack[0].z - t[2]) + (k + 1) // 2 * (1.3 if k % 2 else -1.3)
+        x, z = t[0] + math.sin(a) * c.reach * 0.8, t[2] + math.cos(a) * c.reach * 0.8
+        return (x, z) if self.nav.clear(t[0], t[2], x, z) and self.nav.cell(x, z, 0) else (t[0], t[2])
+
+    def _hunt(self, c, t, dt, now):
+        if (t is None or self.gap(c, t[0], t[2]) > GIVE_UP
+                or self.gap(c, c.home[0], c.home[2]) > LEASH):
+            return self._give_up(c)
+        d = self.gap(c, t[0], t[2])
+        if self._special(c, t, now):
+            return
+        if d < c.reach:
+            self._face(c, t[0], t[2])
+            self._enter(c, ATTACK, self.SWING)
+            c.move, c.hit_done, c.seq = 0, False, (c.seq + 1) % 256
+        elif d < c.stand_off and self.nav.clear(c.x, c.z, t[0], t[2]):
+            self._face(c, t[0], t[2])
+        elif (not self._travel(c, *self._beside(c, t), c.run, dt, now)
+              and not self._travel(c, t[0], t[2], c.run, dt, now)):
+            self._give_up(c)
+
+    def _stroll(self, c):
+        if c.route:
+            x, z = c.route[c.leg]
+            c.leg = (c.leg + 1) % len(c.route)
+            c.goal = (x, c.y, z)
+            self._enter(c, WALK, 120)
+        elif c.roam:
+            a, r = self.rng.uniform(0, math.tau), self.rng.uniform(0.2, 1) * c.roam
+            c.goal = (c.home[0] + math.sin(a) * r, c.home[1], c.home[2] + math.cos(a) * r)
+            self._enter(c, WALK, 15)
+
     def tick(self, dt, now, players):
-        """players: {id: (x, y, z)} of living players. Returns [(player id, damage)]."""
-        hits = []
+        """players: {id: (x, y, z)} of living players.
+        Returns [(player id, damage, seconds held in place)]."""
+        hits, self.now = [], now
         for c in self.creatures.values():
             c.timer -= dt
             if c.state == DEAD:
                 if c.timer <= 0:
                     c.hp, (c.x, c.y, c.z) = c.max_hp, c.home
-                    c.target = 0
+                    c.target, c.leg = 0, 0
                     self._enter(c, IDLE, 3)
                 continue
             t = players.get(c.target)
-            if c.hostile and c.state in (IDLE, WALK):
+            if c.hostile and c.state in (IDLE, WALK) and now >= c.calm:
                 near = [(self.gap(c, p[0], p[2]), i) for i, p in players.items()
-                        if self.gap(c, p[0], p[2]) < AGGRO and abs(p[1] - c.y) < 60]
-                if near and self.gap(c, c.home[0], c.home[2]) < LEASH:
-                    c.target = min(near)[1]
-                    self._enter(c, CHASE)
+                        if self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(i, 0))
+                        and abs(p[1] - c.y) < 60]
+                if near and (c.route or self.gap(c, c.home[0], c.home[2]) < LEASH):
+                    if c.route:
+                        c.home = (c.x, c.y, c.z)    # a patrol comes back to where it was
+                    self._rouse(c, min(near)[1])
                     t = players[c.target]
-            if c.state == STAGGER:
+            if c.state in (STAGGER, STUN):
                 if c.timer <= 0:
                     self._enter(c, CHASE)
+            elif c.state == WINDUP:
+                m = c.moves[c.move - 1]
+                if t and m.shape in ('bite', 'shot'):
+                    self._face(c, t[0], t[2])
+                if c.timer <= 0:
+                    self._land(c, m, players, hits)
             elif c.state == ATTACK:
                 if t:
                     self._face(c, t[0], t[2])
                 if not c.hit_done and c.timer < self.SWING * 0.55:
                     c.hit_done = True
                     if t and self.gap(c, t[0], t[2]) < c.reach + 7 and abs(t[1] - c.y) < 40:
-                        hits.append((c.target, c.damage))
+                        self._hurt(c, c.target, 1, 0, False, hits)
                 if c.timer <= 0:
                     self._enter(c, CHASE)
             elif c.state == CHASE:
-                lost = (t is None or self.gap(c, t[0], t[2]) > GIVE_UP
-                        or self.gap(c, c.home[0], c.home[2]) > LEASH)
-                if not lost and self.gap(c, t[0], t[2]) < c.reach:
-                    self._face(c, t[0], t[2])
-                    self._enter(c, ATTACK, self.SWING)
-                    c.hit_done, c.seq = False, (c.seq + 1) % 256
-                elif lost or not self._travel(c, t[0], t[2], RUN, dt, now):
-                    c.target, c.goal = 0, c.home
-                    self._enter(c, WALK, 30)
+                self._hunt(c, t, dt, now)
+            elif c.state == RETURN:
+                there = self.gap(c, c.home[0], c.home[2]) < 6
+                if not there and (c.timer <= 0 or not self._travel(c, c.home[0], c.home[2], c.run, dt, now)):
+                    c.x, c.y, c.z = c.home
+                    there = True
+                if there:
+                    c.calm = now + CALM
+                    self._enter(c, IDLE, self.rng.uniform(1, 3))
+            elif c.polite and any(self.gap(c, p[0], p[2]) < 25 and abs(p[1] - c.y) < 30 for p in players.values()):
+                p = min(players.values(), key=lambda p: self.gap(c, p[0], p[2]))
+                self._face(c, p[0], p[2])
+                if c.state == WALK:
+                    c.state = IDLE
+                    c.leg = (c.leg - 1) % len(c.route) if c.route else 0
+                c.timer, c.path = 2, []
             elif c.state == WALK:
                 if (self.gap(c, c.goal[0], c.goal[2]) < 6 or c.timer <= 0
-                        or not self._travel(c, c.goal[0], c.goal[2], STROLL, dt, now)):
+                        or not self._travel(c, c.goal[0], c.goal[2], c.stroll, dt, now)):
                     self._enter(c, IDLE, self.rng.uniform(3, 9))
             elif c.timer <= 0:
-                a, r = self.rng.uniform(0, math.tau), self.rng.uniform(10, 50)
-                c.goal = (c.home[0] + math.sin(a) * r, c.home[1], c.home[2] + math.cos(a) * r)
-                self._enter(c, WALK, 15)
+                self._stroll(c)
         return hits
 
     def strike(self, creature_id, player_id, pos, damage):
         """A player's hit. Returns the damage dealt, 0 if it did not land."""
         c = self.creatures.get(creature_id)
-        if (c is None or not c.hostile or c.state == DEAD
+        if (c is None or not c.hostile or c.state in (DEAD, RETURN)
                 or self.gap(c, pos[0], pos[2]) > c.reach + 18 or abs(pos[1] - c.y) > 40):
             return 0
+        stance, unaware = self.stance.get(player_id, 0), not c.target
+        ambush = unaware and stance & CROUCH
+        bash = stance & BLOCK
+        damage *= 0.25 if bash else 2 if ambush else 1.5 if c.state == STUN else 1
         dealt = min(c.hp, max(1, int(damage)))
         c.hp -= dealt
+        if unaware:
+            self._rouse(c, player_id)
         if c.hp <= 0:
             self._enter(c, DEAD, RESPAWN)
-        else:
-            if not c.target:
-                c.target = player_id
-            if c.state != ATTACK:
-                self._enter(c, STAGGER, 0.35)
+        elif ambush or (bash and c.state == WINDUP and c.moves[c.move - 1].interrupt):
+            self._enter(c, STUN, REEL)
+        elif c.state == CHASE:
+            self._enter(c, STAGGER, 0.35)
         return dealt
 
 
 def load_specs(path):
+    """Spawns of one world, each filled in from the kinds.json beside it."""
     if not path or not os.path.exists(path):
         return []
     with open(path, encoding='utf-8') as f:
-        return json.load(f).get('creatures') or []
+        specs = json.load(f).get('creatures') or []
+    kinds, shared = {}, os.path.join(os.path.dirname(path), 'kinds.json')
+    if os.path.exists(shared):
+        with open(shared, encoding='utf-8') as f:
+            kinds = json.load(f)
+    return [{**kinds.get(s['type'], {}), **s} for s in specs]
