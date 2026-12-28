@@ -3,23 +3,70 @@
 Coordinates are signed integer test units. This is an original research protocol,
 not a claim about ESO's retail world format or coordinate system.
 """
+import os
 import secrets
 import threading
 import time
+
+import eso_creatures
 
 
 class WorldError(ValueError):
     pass
 
 
+class Arena:
+    """One loaded world: its creatures, and the players standing in it."""
+    MAX_HP, REGEN, REGEN_DELAY, DOWN = 100.0, 1.5, 5.0, 4.0
+    COOLDOWN, DAMAGE = 0.5, (16, 26)
+
+    def __init__(self, number, spawn, specs, nav):
+        self.number, self.spawn = number, tuple(spawn)
+        self.sim = eso_creatures.Sim(specs, nav)
+        self.players = {}
+
+    def join(self, cid, pos, name=''):
+        self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
+                             'back': None, 'swing': 0.0}
+
+    def tick(self, dt, now):
+        for p in self.players.values():
+            if p['back'] is not None:
+                if now >= p['back']:
+                    p.update(hp=self.MAX_HP, back=None, pos=self.spawn, life=(p['life'] + 1) % 256)
+            elif now - p['hurt'] > self.REGEN_DELAY:
+                p['hp'] = min(self.MAX_HP, p['hp'] + self.REGEN * dt)
+        alive = {i: p['pos'] for i, p in self.players.items() if p['back'] is None}
+        for cid, amount in self.sim.tick(dt, now, alive):
+            p = self.players[cid]
+            p['hp'], p['hurt'] = max(0.0, p['hp'] - amount), now
+            if p['hp'] <= 0 and p['back'] is None:
+                p['back'] = now + self.DOWN
+
+    def strike(self, cid, creature_id, now):
+        p = self.players[cid]
+        if p['back'] is not None or now < p['swing']:
+            return 0
+        p['swing'] = now + self.COOLDOWN
+        return self.sim.strike(creature_id, cid, p['pos'], self.sim.rng.uniform(*self.DAMAGE))
+
+
 class World:
-    def __init__(self, store, token_lifetime=60, spawn=(0, 0, 0)):
+    TICK, FLUSH = 0.1, 5.0
+
+    def __init__(self, store, token_lifetime=60, spawn=(0, 0, 0),
+                 data_dir=None, content_dir=None):
         self.store = store
         self.token_lifetime = token_lifetime
         self.spawn = tuple(spawn)
         self.lock = threading.RLock()
         self.tokens = {}
         self.online = {}
+        self.data_dir, self.content_dir = data_dir, content_dir
+        self.arenas = {}
+        self.inside = {}      # session -> arena; sessions not listed use the plain default world
+        self._stop = threading.Event()
+        self._thread = None
         with store._lock:
             store.db.execute('''CREATE TABLE IF NOT EXISTS world_positions (
                 character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -27,6 +74,10 @@ class World:
                 y INTEGER NOT NULL DEFAULT 0,
                 z INTEGER NOT NULL DEFAULT 0
             )''')
+            store.db.execute('''CREATE TABLE IF NOT EXISTS arena_positions (
+                character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+                world INTEGER NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL,
+                PRIMARY KEY (character_id, world))''')
             store.db.commit()
 
     def issue(self, character_id):
@@ -57,7 +108,112 @@ class World:
 
     def leave(self, session):
         with self.lock:
+            self._exit(session)
             self.online.pop(session, None)
+
+    # -- numbered worlds with creatures -------------------------------------------------
+
+    def _arena(self, number):
+        if number not in self.arenas:
+            spawn, nav = self.spawn, None
+            if self.data_dir:
+                base = os.path.join(self.data_dir, str(number))
+                try:
+                    with open(os.path.join(base, 'spawn.txt')) as f:
+                        spawn = tuple(int(v) for v in f.read().split(','))
+                except FileNotFoundError:
+                    pass
+                nav = eso_creatures.Nav.load(os.path.join(base, 'nav.bin'))
+            specs = (eso_creatures.load_specs(os.path.join(self.content_dir, f'{number}.json'))
+                     if self.content_dir else [])
+            self.arenas[number] = Arena(number, spawn, specs, nav)
+        return self.arenas[number]
+
+    def _exit(self, session):
+        arena = self.inside.pop(session, None)
+        if arena:
+            self._save(arena, self.online[session])
+            arena.players.pop(self.online[session], None)
+
+    def _save(self, arena, cid):
+        with self.store._lock:
+            if self.store.get_character(cid) is None:
+                return
+            p = arena.players[cid]
+            pos = arena.spawn if p['back'] is not None else p['pos']
+            self.store.db.execute('INSERT OR REPLACE INTO arena_positions VALUES(?,?,?,?,?)',
+                                  (cid, arena.number, *pos))
+            self.store.db.commit()
+
+    def select(self, session, number):
+        """Move a connected character into a numbered world. Returns (position, arena)."""
+        with self.lock:
+            cid = self.online.get(session)
+            if cid is None:
+                raise WorldError('enter the region first')
+            if not 0 < number < 1 << 31:
+                raise WorldError('bad world number')
+            if any(cid in a.players and self.inside.get(session) is not a
+                   for a in self.arenas.values()):
+                raise WorldError('character is already in a world')
+            arena = self._arena(number)
+            self._exit(session)
+            with self.store._lock:
+                r = self.store.db.execute(
+                    'SELECT x,y,z FROM arena_positions WHERE character_id=? AND world=?',
+                    (cid, number)).fetchone()
+            pos = (r['x'], r['y'], r['z']) if r else arena.spawn
+            arena.join(cid, pos, self.store.get_character(cid)['name'])
+            self.inside[session] = arena
+            return pos, arena
+
+    def _in(self, session):
+        arena = self.inside.get(session)
+        if arena is None:
+            raise WorldError('select a world first')
+        return arena, self.online[session]
+
+    def strike(self, session, creature_id):
+        with self.lock:
+            arena, cid = self._in(session)
+            return arena.strike(cid, creature_id, time.monotonic())
+
+    def state(self, session):
+        """(own record, [(id, name, position, down)], creatures) for the session's world."""
+        with self.lock:
+            arena, cid = self._in(session)
+            return (dict(arena.players[cid]),
+                    [(i, p['name'], p['pos'], p['back'] is not None)
+                     for i, p in sorted(arena.players.items())],
+                    [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp), c.state, c.seq)
+                     for c in arena.sim.creatures.values()])
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        last = flushed = time.monotonic()
+        while not self._stop.wait(self.TICK):
+            now = time.monotonic()
+            with self.lock:
+                for arena in self.arenas.values():
+                    if arena.players:
+                        arena.tick(min(now - last, 0.5), now)
+                if now - flushed > self.FLUSH:
+                    flushed = now
+                    for arena in self.arenas.values():
+                        for cid in arena.players:
+                            self._save(arena, cid)
+            last = now
+
+    def stop(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join(2)
+        with self.lock:
+            for session in list(self.inside):
+                self._exit(session)
 
     def position(self, character_id):
         with self.store._lock:
@@ -78,6 +234,15 @@ class World:
                 raise WorldError('enter the region first')
             if any(abs(v) > 1_000_000 for v in (x, y, z)):
                 raise WorldError('coordinate outside local bounds')
+            arena = self.inside.get(session)
+            if arena:
+                me = arena.players[cid]
+                if me['back'] is not None:
+                    raise WorldError('character is down')
+                if max(abs(a - b) for a, b in zip((x, y, z), me['pos'])) > 10:
+                    raise WorldError('move exceeds 10 units per update')
+                me['pos'] = (x, y, z)
+                return {'id': cid, 'x': x, 'y': y, 'z': z}
             old = self.position(cid)
             if max(abs(x-old['x']), abs(y-old['y']), abs(z-old['z'])) > 10:
                 raise WorldError('move exceeds 10 units per update')
@@ -94,5 +259,6 @@ class World:
             if cid is None:
                 raise WorldError('enter the region first')
             zone = self.position(cid)['zone']
-            return [p for p in (self.position(i) for i in sorted(set(self.online.values())))
+            away = {self.online[s] for s in self.inside}
+            return [p for p in (self.position(i) for i in sorted(set(self.online.values()) - away))
                     if p['zone'] == zone]

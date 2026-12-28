@@ -48,3 +48,25 @@ the stand-in protocol should only be run on a trusted LAN.
 stands the first time it enters. Later logins use the saved position. The
 independent Amaranth client treats one Region unit as 0.1 m, so the 10-unit limit
 is one metre per update.
+
+## Numbered worlds and shared creatures
+
+These messages are an independent local design, not retail opcodes. Numbers are big-endian and
+positions are signed 32-bit, 0.1 m.
+
+| Opcode | Request | Reply after the leading ok byte |
+|---|---|---|
+| `0x7003` | `u32` world number | position, then `u16` count of (`u16` id, type, name, `u8` hostile, `u16` health) |
+| `0x7004` | empty | own `u16` health, `u8` life counter, position; players (`u64` id, name, position, `u8` down); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, `u8` attack counter) |
+| `0x7005` | `u16` creature id | `u16` damage dealt, 0 for a miss |
+
+One server holds any number of worlds, and each character keeps a position per world. Creatures
+think ten times a second while someone is in their world. The server decides hits, damage, death
+and respawn. It limits how far a player moves per update but does not yet check walls, how often
+updates arrive, or which way an attacker faces.
+
+- `ESO_WORLD_CONTENT`: folder with `N.json`, whose `creatures` list has `type`, `pos` in metres and
+  optional `name`, `hostile`, `health`, `damage`, `reach`.
+- `ESO_WORLD_DATA`: folder with `N/spawn.txt` (`x,y,z` in 0.1 m) and `N/nav.bin` (`NAV1`, then
+  little-endian `i16 x, i16 z, i32 y` per walkable 1 m cell). Without a grid, creatures walk
+  straight and keep their height. These files are made locally and do not belong in this repository.

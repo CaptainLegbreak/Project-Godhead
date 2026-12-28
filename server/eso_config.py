@@ -38,6 +38,8 @@ class Config:
         self.char_port = self._port('char_port', 'ESO_CHAR_PORT', overrides)
         self.region_port = self._port('region_port', 'ESO_REGION_PORT', overrides)
         self.spawn = self._spawn(overrides.get('spawn') or os.environ.get('ESO_WORLD_SPAWN') or (0, 0, 0))
+        self.data_dir = overrides.get('data_dir') or os.environ.get('ESO_WORLD_DATA')
+        self.content_dir = overrides.get('content_dir') or os.environ.get('ESO_WORLD_CONTENT')
         self.db_path = overrides.get('db_path') or os.environ.get('ESO_DB_PATH') or DEFAULTS['db_path']
 
     @staticmethod

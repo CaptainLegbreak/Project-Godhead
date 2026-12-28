@@ -29,6 +29,9 @@ import eso_world      # noqa: E402
 REGION_FIRST = 0x0100   # client -> region : first region packet, two QWORDs
 LOCAL_MOVE = 0x7001     # independent test-client protocol, not a retail opcode
 LOCAL_SNAPSHOT = 0x7002
+LOCAL_WORLD = 0x7003        # choose a numbered world, get the creature list
+LOCAL_STATE = 0x7004        # own health, other players, creature states
+LOCAL_STRIKE = 0x7005       # hit one creature
 
 registry = eso_transport.Registry('region')
 
@@ -92,6 +95,61 @@ def on_snapshot(session, msg):
         w = eso_protocol.ByteWriter().u8(0)
         eso_transport.write_str(w, str(e))
     session.send(msg.stream_id, LOCAL_SNAPSHOT, w.bytes())
+
+
+def _refuse(session, msg, opcode, error):
+    w = eso_protocol.ByteWriter().u8(0)
+    eso_transport.write_str(w, str(error))
+    session.send(msg.stream_id, opcode, w.bytes())
+
+
+@registry.handler(LOCAL_WORLD, 'local_world')
+def on_world(session, msg):
+    try:
+        if len(msg.payload) != 4:
+            raise eso_world.WorldError('world selection needs one unsigned 32-bit number')
+        pos, arena = session.context['world'].select(session, struct.unpack('>I', msg.payload)[0])
+    except eso_world.WorldError as e:
+        return _refuse(session, msg, LOCAL_WORLD, e)
+    w = eso_protocol.ByteWriter().u8(1)
+    w.buf += struct.pack('>iii', *pos)
+    w.u16(len(arena.sim.creatures))
+    for c in arena.sim.creatures.values():
+        w.u16(c.id)
+        eso_transport.write_str(w, c.type)
+        eso_transport.write_str(w, c.name)
+        w.u8(int(c.hostile)).u16(c.max_hp)
+    session.send(msg.stream_id, LOCAL_WORLD, w.bytes())
+
+
+@registry.handler(LOCAL_STATE, 'local_state')
+def on_state(session, msg):
+    try:
+        me, players, creatures = session.context['world'].state(session)
+    except eso_world.WorldError as e:
+        return _refuse(session, msg, LOCAL_STATE, e)
+    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life'])
+    w.buf += struct.pack('>iii', *me['pos'])
+    w.u16(len(players))
+    for cid, name, pos, down in players:
+        w.u64(cid)
+        eso_transport.write_str(w, name)
+        w.buf += struct.pack('>iiiB', *pos, down)
+    w.u16(len(creatures))
+    for c in creatures:
+        w.buf += struct.pack('>HiiihHBB', *c)
+    session.send(msg.stream_id, LOCAL_STATE, w.bytes())
+
+
+@registry.handler(LOCAL_STRIKE, 'local_strike')
+def on_strike(session, msg):
+    try:
+        if len(msg.payload) != 2:
+            raise eso_world.WorldError('strike needs one unsigned 16-bit creature id')
+        dealt = session.context['world'].strike(session, struct.unpack('>H', msg.payload)[0])
+    except eso_world.WorldError as e:
+        return _refuse(session, msg, LOCAL_STRIKE, e)
+    session.send(msg.stream_id, LOCAL_STRIKE, struct.pack('>BH', 1, dealt))
 
 
 def build_server(config, world=None, log=None):

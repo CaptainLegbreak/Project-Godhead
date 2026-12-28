@@ -190,6 +190,8 @@ class _RoleHandler(socketserver.StreamRequestHandler):
                 except ValueError as e:
                     srv.log(f'  [{srv.registry.role}] framing error: {e}; closing')
                     break
+                except ConnectionError:
+                    break  # the client went away without closing
                 if env is None:
                     break
                 try:
@@ -199,9 +201,12 @@ class _RoleHandler(socketserver.StreamRequestHandler):
                     break
                 msg = Message(m['stream_id'], m['opcode'], m['payload'], srv.registry)
                 srv.registry.dispatch(session, msg)
-                for out in session.take_outbox():
-                    self.wfile.write(out)
-                self.wfile.flush()
+                try:
+                    for out in session.take_outbox():
+                        self.wfile.write(out)
+                    self.wfile.flush()
+                except ConnectionError:
+                    break
         finally:
             on_disconnect = srv.context.get('on_disconnect')
             if on_disconnect:
@@ -211,7 +216,8 @@ class _RoleHandler(socketserver.StreamRequestHandler):
 
 
 class _ThreadingTCPServer(socketserver.ThreadingTCPServer):
-    allow_reuse_address = True
+    # On Windows this flag would let a second server silently share the port.
+    allow_reuse_address = os.name != 'nt'
     daemon_threads = True
 
 

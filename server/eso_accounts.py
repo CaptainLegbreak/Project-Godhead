@@ -20,6 +20,7 @@ local and gitignored.
   python3 -I eso_accounts.py --self-test
   python3 -I eso_accounts.py --demo /tmp/eso.db     # create a demo account + character
 """
+import functools
 import os
 import sqlite3
 import sys
@@ -68,6 +69,15 @@ class StoreError(ValueError):
     pass
 
 
+def _locked(method):
+    """The one sqlite connection is shared by every client thread: one call at a time."""
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return run
+
+
 class AccountStore:
     def __init__(self, path=":memory:"):
         # check_same_thread=False + a lock: the role server (server/eso_transport.py)
@@ -79,10 +89,12 @@ class AccountStore:
         self.db.commit()
         self._lock = threading.RLock()
 
+    @_locked
     def close(self):
         self.db.close()
 
     # ── accounts ─────────────────────────────────────────────────────────────
+    @_locked
     def create_account(self, username):
         username = (username or "").strip()
         if not username:
@@ -96,11 +108,13 @@ class AccountStore:
             raise StoreError(f"account {username!r} already exists")
         return cur.lastrowid
 
+    @_locked
     def get_account(self, username):
         r = self.db.execute("SELECT * FROM accounts WHERE username = ?", (username,)).fetchone()
         return dict(r) if r else None
 
     # ── characters ───────────────────────────────────────────────────────────
+    @_locked
     def create_character(self, account_id, name, race, cls, alliance, level=1, zone=None):
         name = (name or "").strip()
         if not name:
@@ -133,25 +147,30 @@ class AccountStore:
                             (account_id,)).fetchone()
         return r["s"]
 
+    @_locked
     def list_characters(self, account_id):
         rows = self.db.execute(
             "SELECT * FROM characters WHERE account_id=? ORDER BY slot", (account_id,)).fetchall()
         return [dict(r) for r in rows]
 
+    @_locked
     def get_character(self, char_id):
         r = self.db.execute("SELECT * FROM characters WHERE id=?", (char_id,)).fetchone()
         return dict(r) if r else None
 
+    @_locked
     def set_level(self, char_id, level):
         if not (LEVEL_MIN <= level <= LEVEL_MAX):
             raise StoreError(f"level {level} out of range {LEVEL_MIN}-{LEVEL_MAX}")
         self.db.execute("UPDATE characters SET level=? WHERE id=?", (level, char_id))
         self.db.commit()
 
+    @_locked
     def touch_played(self, char_id):
         self.db.execute("UPDATE characters SET last_played=? WHERE id=?", (int(time.time()), char_id))
         self.db.commit()
 
+    @_locked
     def delete_character(self, char_id):
         cur = self.db.execute("DELETE FROM characters WHERE id=?", (char_id,))
         self.db.commit()
