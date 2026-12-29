@@ -287,7 +287,7 @@ class World:
     def _beside(self, arena, me, name):
         spots = self.people[arena.number].get(name, [])
         if me['back'] is not None or not any(
-                max(abs(a - b) for a, b in zip(me['pos'], p)) < eso_quests.TALK_RANGE for p in spots):
+                eso_items.apart(me['pos'], p) < eso_quests.TALK_RANGE for p in spots):
             raise WorldError('nobody by that name is near')
 
     # -- loot, locks, potions and trade -------------------------------------------------
@@ -327,7 +327,7 @@ class World:
         found = 0
         for key in [k for k in arena.spoils if k[0] == cid]:
             c = arena.sim.creatures[key[1]]
-            if max(abs(c.x - me['pos'][0]), abs(c.y - me['pos'][1]), abs(c.z - me['pos'][2])) > eso_items.LOOT_REACH:
+            if eso_items.apart((c.x, c.y, c.z), me['pos']) > eso_items.LOOT_REACH:
                 continue
             gold, items = arena.spoils[key]
             left = self.bags.give(cid, gold, items)
@@ -580,7 +580,7 @@ class World:
                 me = arena.players[cid]
                 if me['back'] is not None:
                     raise WorldError('character is down')
-                if max(abs(a - b) for a, b in zip((x, y, z), me['pos'])) > 10:
+                if eso_items.apart((x, y, z), me['pos']) > 10:
                     raise WorldError('move exceeds 10 units per update')
                 if time.monotonic() < me['held']:       # may still fall, but not walk
                     x, z = me['pos'][0], me['pos'][2]
@@ -590,7 +590,7 @@ class World:
                 self.quests.moved(cid, arena.number, x, z)
                 return {'id': cid, 'x': x, 'y': y, 'z': z}
             old = self.position(cid)
-            if max(abs(x-old['x']), abs(y-old['y']), abs(z-old['z'])) > 10:
+            if eso_items.apart((x, y, z), (old['x'], old['y'], old['z'])) > 10:
                 raise WorldError('move exceeds 10 units per update')
             with self.store._lock:
                 self.store.db.execute(

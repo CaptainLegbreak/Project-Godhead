@@ -173,6 +173,11 @@ class Sim:
     def gap(c, x, z):
         return math.hypot(c.x - x, c.z - z)
 
+    @staticmethod
+    def aside(c, p):
+        """How far p is from straight ahead of the creature, 0 to pi."""
+        return abs((math.atan2(p[0] - c.x, p[2] - c.z) - c.yaw + math.pi) % math.tau - math.pi)
+
     def _face(self, c, x, z):
         if abs(x - c.x) + abs(z - c.z) > 0.5:
             c.yaw = math.atan2(x - c.x, z - c.z)
@@ -216,7 +221,7 @@ class Sim:
         """How far this creature notices a player standing at p."""
         if not stance & CROUCH:
             return AGGRO
-        off = abs((math.atan2(p[0] - c.x, p[2] - c.z) - c.yaw + math.pi) % math.tau - math.pi)
+        off = self.aside(c, p)
         return SNEAK_FRONT if off < math.pi / 4 else SNEAK_SIDE if off < math.pi * 0.65 else SNEAK_BEHIND
 
     def hunts(self, pid):
@@ -284,7 +289,7 @@ class Sim:
             d = self.gap(c, p[0], p[2])
             if abs(p[1] - c.y) > 40 or (m.shape in ('bite', 'shot') and pid != c.target):
                 continue
-            off = abs((math.atan2(p[0] - c.x, p[2] - c.z) - c.yaw + math.pi) % math.tau - math.pi)
+            off = self.aside(c, p)
             if (d < (m.far + 30 if m.shape == 'shot' else m.size)
                     and (m.shape != 'cone' or off < 0.6 or d < 8)
                     and (m.shape != 'shot' or self.nav.clear(c.x, c.z, p[0], p[2]))):

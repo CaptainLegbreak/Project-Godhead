@@ -58,6 +58,11 @@ def roll(table, rng):
     return gold, items
 
 
+def apart(a, b):
+    """How far two places are from each other along the longest axis: the one test for "near enough" everywhere."""
+    return max(abs(i - j) for i, j in zip(a, b))
+
+
 def slots(bag):
     return sum(-(-n // STACK) for n in bag.values())
 
@@ -201,7 +206,7 @@ class Chests:
 
     @staticmethod
     def near(c, pos):
-        return max(abs(a - b) for a, b in zip(c['pos'], pos)) <= REACH
+        return apart(c['pos'], pos) <= REACH
 
     def release(self, cid):
         for c in self.chests.values():
