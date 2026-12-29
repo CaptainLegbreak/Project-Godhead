@@ -10,6 +10,7 @@ import threading
 import time
 
 import eso_creatures
+import eso_items
 import eso_quests
 
 
@@ -28,19 +29,21 @@ class Arena:
     BREAK_FREE, GUARD, BASH, SPRINT, SNEAK = 45.0, 15.0, 6.0, 4.0, 2.0
     CHARGE, HEAVY_BACK, WINDED = 0.75, 19.0, 10.0
 
-    def __init__(self, number, spawn, specs, nav):
+    def __init__(self, number, spawn, specs, nav, chests=None):
         self.number, self.spawn = number, tuple(spawn)
         self.sim = eso_creatures.Sim(specs, nav)
         self.players = {}
+        self.chests = chests or eso_items.Chests([], 0, [])
+        self.spoils = {}      # (player, creature) -> [gold, {item: count}] waiting on a body
 
     def join(self, cid, pos, name='', before=None, now=0.0):
         """before: this character's record from when it last left a world."""
         p = self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
                              'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0,
                              'st': self.MAX_ST, 'rolled': -99.0, 'rolls': 0, 'charge': None, 'moved': -99.0,
-                             'winded': False, 'act': 0}
+                             'winded': False, 'act': 0, 'potion': -99.0}
         if before:      # wounds, a defeat and cooldowns go along; time away counts as rest
-            p.update({k: before[k] for k in ('hp', 'hurt', 'life', 'back', 'swing', 'held', 'free', 'st', 'rolled', 'rolls')})
+            p.update({k: before[k] for k in ('hp', 'hurt', 'life', 'back', 'swing', 'held', 'free', 'st', 'rolled', 'rolls', 'potion')})
             p['st'] = min(self.MAX_ST, p['st'] + self.ST_REGEN * (now - before['left']))
             if p['back'] is None:
                 rest = now - max(before['left'], before['hurt'] + self.REGEN_DELAY)
@@ -63,11 +66,15 @@ class Arena:
             if hold and now >= p['free']:
                 p['held'], p['free'], p['charge'] = now + hold, now + hold + self.FREE, None
             p['hp'], p['hurt'] = max(0.0, p['hp'] - amount), now
+            self.chests.release(cid)        # no picking locks under the blows
             if p['hp'] <= 0 and p['back'] is None:
                 p['back'] = now + self.DOWN
         blocked, self.sim.blocked = self.sim.blocked, []
         for cid in blocked:
             self._pay(self.players[cid], self.GUARD)
+        self.chests.tick(now, {i: (p['pos'], p['back'] is not None) for i, p in self.players.items()})
+        for key in [k for k in self.spoils if self.sim.creatures[k[1]].state != eso_creatures.DEAD]:
+            del self.spoils[key]            # the body is gone, and what was on it
 
     # -- stamina ------------------------------------------------------------------------
 
@@ -156,6 +163,9 @@ class World:
         self.log = log
         self.quests = eso_quests.Quests(store, eso_quests.load(
             os.path.join(content_dir, 'quests.json') if content_dir else None))
+        self.items = eso_items.load(os.path.join(content_dir, 'items.json') if content_dir else None)
+        self.bags = eso_items.Bags(store, self.quests, self.items)
+        self.traders = {}     # world number -> {name: [items for sale]}
         self.people = {}      # world number -> {name: [positions]}
         self.arenas = {}
         self.away = {}        # character -> combat record since leaving a world; forgotten on restart
@@ -221,8 +231,12 @@ class World:
                 nav = eso_creatures.Nav.load(os.path.join(base, 'nav.bin'))
             specs = (eso_creatures.load_specs(os.path.join(self.content_dir, f'{number}.json'))
                      if self.content_dir else [])
-            self.arenas[number] = Arena(number, spawn, specs, nav)
-            self.people[number] = self._people(number)
+            place = self._content(number)
+            chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'])
+            self.arenas[number] = Arena(number, spawn, specs, nav, chests)
+            self.people[number] = self._people(place)
+            self.traders[number] = {n['name']: self.items['wares'][n['role']] for n in place.get('npcs', [])
+                                    if n.get('role') in self.items['wares']}
             self.log(f'world {number}: {len(specs)} creatures, '
                      f'{len(nav.cells) if nav else 0} walkable cells')
             if not specs:
@@ -231,14 +245,19 @@ class World:
                 self.log('  warning: no nav.bin, so creatures walk through walls')
         return self.arenas[number]
 
-    def _people(self, number):
-        """Where everybody who can be spoken to stands."""
-        out, path = {}, os.path.join(self.content_dir or '', f'{number}.json')
+    def _content(self, number):
+        path = os.path.join(self.content_dir or '', f'{number}.json')
         if self.content_dir and os.path.exists(path):
             with open(path, encoding='utf-8') as f:
-                d = json.load(f)
-            for n in d.get('npcs', []):
-                out.setdefault(n['name'], []).append(tuple(int(v * 10) for v in n['pos']))
+                return json.load(f)
+        return {}
+
+    @staticmethod
+    def _people(place):
+        """Where everybody who can be spoken to stands."""
+        out = {}
+        for n in place.get('npcs', []):
+            out.setdefault(n['name'], []).append(tuple(int(v * 10) for v in n['pos']))
         return out
 
     def _settle(self, arena):
@@ -248,27 +267,163 @@ class World:
         for cid, skill, amount in uses:
             if cid in arena.players:
                 self.quests.use(cid, skill, amount)
-        for kin, by in fallen:
+        for kin, by, creature in fallen:
             for cid in by:
                 if cid in arena.players:
                     self.quests.killed(cid, arena.number, kin)
+                    gold, items = eso_items.roll(self.items['loot'].get(kin, {}), arena.sim.rng)
+                    if gold or items:       # everybody who fought it finds their own
+                        arena.spoils[cid, creature] = [gold, items]
         arena.sim.levels = {cid: self.quests.levels(cid) for cid in arena.players}
 
     def talk(self, session, name, agree):
         """(text or None, reply label)"""
         with self.lock:
             arena, cid = self._in(session)
-            me = arena.players[cid]
-            spots = self.people[arena.number].get(name, [])
-            if me['back'] is not None or not any(
-                    max(abs(a - b) for a, b in zip(me['pos'], p)) < eso_quests.TALK_RANGE for p in spots):
-                raise WorldError('nobody by that name is near')
+            self._beside(arena, arena.players[cid], name)
             return self.quests.talk(cid, arena.number, name, agree) or (None, '')
+
+    def _beside(self, arena, me, name):
+        spots = self.people[arena.number].get(name, [])
+        if me['back'] is not None or not any(
+                max(abs(a - b) for a, b in zip(me['pos'], p)) < eso_quests.TALK_RANGE for p in spots):
+            raise WorldError('nobody by that name is near')
+
+    # -- loot, locks, potions and trade -------------------------------------------------
+
+    def things(self, session):
+        """(chests [(id, position, level, 0 locked | 1 being picked | 2 open)], lock names, traders {name: [(id, name, text, price)]})"""
+        with self.lock:
+            arena, _ = self._in(session)
+            known = self.items['items']
+            return ([(i, c['pos'], c['level'], 2 if c['opened'] is not None else int(c['by'] is not None))
+                     for i, c in sorted(arena.chests.chests.items())],
+                    [q['name'] for q in self.items['locks']],
+                    {n: [(i, known[i]['name'], known[i].get('text', ''), self.bags.price(i)) for i in w]
+                     for n, w in self.traders[arena.number].items()})
+
+    def deed(self, session, verb, number, item, who):
+        """What a player does with things. Returns (text, three numbers); raises when it cannot be done."""
+        with self.lock:
+            arena, cid = self._in(session)
+            me, now = arena.players[cid], time.monotonic()
+            if me['back'] is not None:
+                raise WorldError('you are down')
+            act = {'loot': self._loot, 'pick': self._pick, 'opened': self._opened, 'broke': self._broke,
+                   'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
+                   'buy': self._buy}.get(verb)
+            if act is None:
+                raise WorldError('unknown deed')
+            if item and item not in self.items['items']:
+                raise WorldError('unknown item')
+            try:
+                return act(arena, cid, me, now, number, item, who)
+            except eso_items.ItemError as e:
+                raise WorldError(str(e))
+
+    def _loot(self, arena, cid, me, now, *_):
+        """Everything of one's own on the bodies around."""
+        found = 0
+        for key in [k for k in arena.spoils if k[0] == cid]:
+            c = arena.sim.creatures[key[1]]
+            if max(abs(c.x - me['pos'][0]), abs(c.y - me['pos'][1]), abs(c.z - me['pos'][2])) > eso_items.LOOT_REACH:
+                continue
+            gold, items = arena.spoils[key]
+            left = self.bags.give(cid, gold, items)
+            found += 1
+            if left:
+                arena.spoils[key] = [0, left]
+            else:
+                del arena.spoils[key]
+        if not found:
+            raise WorldError('nothing to take here')
+        return '', found, 0, 0
+
+    def _force_chance(self, cid, lock):
+        return min(100, lock['force'] + int(0.7 * self.quests.levels(cid)['Lockpicking'])) if lock['force'] else 0
+
+    def _pick(self, arena, cid, me, now, number, *_):
+        picks = self.bags.open(cid).get('lockpick', 0)
+        if not picks:
+            raise WorldError('you have no lockpicks')
+        if now < me['held'] or arena.sim.hunts(cid):
+            raise WorldError('not while something is after you')
+        lock = arena.chests.begin(cid, number, me['pos'], now)
+        return lock['name'], lock['seconds'] * 10, self._force_chance(cid, lock), picks
+
+    def _take_pick(self, arena, cid):
+        self.bags.change(cid, 0, {'lockpick': -1})
+        left = self.bags.open(cid).get('lockpick', 0)
+        if not left:
+            arena.chests.release(cid)
+        return left
+
+    def _open_chest(self, arena, cid, number, now):
+        lock = arena.chests.open(cid, number, now)
+        self.quests.use(cid, 'Lockpicking', lock['xp'])
+        gold, items = eso_items.roll(lock, arena.sim.rng)
+        left = self.bags.give(cid, gold, items)
+        if left:        # no room: these are lost with the chest
+            self.bags.tell(cid)
+        return 'The lock opens', 1, 0, self.bags.open(cid).get('lockpick', 0)
+
+    def _opened(self, arena, cid, me, now, number, *_):
+        c = arena.chests.held(cid, number)
+        if not eso_items.QUICKEST <= now - c['since'] <= arena.chests.locks[c['level']]['seconds'] + eso_items.SLACK:
+            raise WorldError('the lock holds')
+        return self._open_chest(arena, cid, number, now)
+
+    def _broke(self, arena, cid, me, now, number, *_):
+        arena.chests.held(cid, number)
+        return 'Your lockpick breaks', 0, 0, self._take_pick(arena, cid)
+
+    def _force(self, arena, cid, me, now, number, *_):
+        lock = arena.chests.locks[arena.chests.held(cid, number)['level']]
+        won = arena.sim.rng.random() * 100 < self._force_chance(cid, lock)
+        if won:
+            self.bags.change(cid, 0, {'lockpick': -1})
+            return self._open_chest(arena, cid, number, now)
+        return 'The lock holds, the pick does not', 0, 0, self._take_pick(arena, cid)
+
+    def _leave(self, arena, cid, *_):
+        arena.chests.release(cid)
+        return '', 0, 0, 0
+
+    def _use(self, arena, cid, me, now, number, item, who):
+        d = self.items['items'].get(item, {})
+        if d.get('kind') != 'potion':
+            raise WorldError('that is not something to use')
+        if now < me['potion'] + eso_items.POTION_REST:
+            raise WorldError(f"too soon: {int(me['potion'] + eso_items.POTION_REST - now) + 1} s")
+        self.bags.change(cid, 0, {item: -1})
+        me['potion'] = now
+        me['hp'] = min(arena.MAX_HP, me['hp'] + d.get('health', 0))
+        me['st'] = min(arena.MAX_ST, me['st'] + d.get('stamina', 0))
+        self.bags.tell(cid)
+        return d['name'], int(eso_items.POTION_REST), 0, 0
+
+    def _trader(self, arena, me, who):
+        if who not in self.traders[arena.number]:
+            raise WorldError('nobody here trades by that name')
+        self._beside(arena, me, who)
+        return self.traders[arena.number][who]
+
+    def _sell(self, arena, cid, me, now, number, item, who):
+        self._trader(arena, me, who)
+        return '', self.bags.sell(cid, item, number), 0, 0
+
+    def _buy(self, arena, cid, me, now, number, item, who):
+        if item not in self._trader(arena, me, who):
+            raise WorldError('not for sale here')
+        self.bags.buy(cid, item, number)
+        return '', number, 0, 0
 
     def journal(self, session):
         with self.lock:
             arena, cid = self._in(session)
-            return self.quests.view(cid, arena.number, self.people[arena.number])
+            bag = self.bags.view(cid)
+            return dict(self.quests.view(cid, arena.number, self.people[arena.number]), bag=bag,
+                        room=(eso_items.slots(self.bags.open(cid)), eso_items.SLOTS))
 
     def _exit(self, session):
         arena = self.inside.pop(session, None)
@@ -278,7 +433,10 @@ class World:
             p = arena.players.pop(cid, None)
             if p:
                 self.away[cid] = dict(p, left=time.monotonic())
+                arena.chests.release(cid)
+                arena.spoils = {k: v for k, v in arena.spoils.items() if k[0] != cid}
             self.quests.close(cid)
+            self.bags.close(cid)
 
     def _save(self, arena, cid):
         with self.store._lock:
@@ -349,7 +507,7 @@ class World:
         blows: a count that goes up with each one, plus 64 for a heavy attack or 128 for a bash."""
         with self.lock:
             arena, cid = self._in(session)
-            me = dict(arena.players[cid], news=self.quests.open(cid)['news'])
+            me = dict(arena.players[cid], news=self.quests.open(cid)['news'], things=arena.chests.seq)
             now = time.monotonic()
             me['flags'] = (int(now < me['held'])
                            | arena.sim.noticed(cid, me['pos']) << 1
@@ -359,7 +517,8 @@ class World:
                       | int(now < p['rolled'] + arena.ROLL_TIME) << 6, p['act'])
                      for i, p in sorted(arena.players.items())],
                     [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp),
-                      c.state | (eso_creatures.OFF_BALANCE if now < c.off and c.state != eso_creatures.DEAD else 0),
+                      c.state | (eso_creatures.OFF_BALANCE if now < c.off and c.state != eso_creatures.DEAD else 0)
+                      | (eso_creatures.SPOILS if (cid, c.id) in arena.spoils else 0),
                       c.seq, c.move,
                       (int(c.spot[0]), int(c.spot[1])) if c.state == eso_creatures.WINDUP else None)
                      for c in arena.sim.creatures.values()])

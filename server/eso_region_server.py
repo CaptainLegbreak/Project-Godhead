@@ -36,6 +36,9 @@ LOCAL_STANCE = 0x7006       # 1 = crouched, 2 = blocking, 4 = weapon out, 8 = sp
 LOCAL_TALK = 0x7007         # speak to somebody near, or agree to what they said
 LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
 LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free
+LOCAL_THINGS = 0x700A       # chests and traders of this world
+LOCAL_DEED = 0x700B         # loot, pick a lock, drink, trade: see DEEDS
+DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy')
 
 registry = eso_transport.Registry('region')
 
@@ -132,7 +135,7 @@ def on_state(session, msg):
         me, players, creatures = session.context['world'].state(session)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STATE, e)
-    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news']).u8(int(me['st']))
+    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news']).u8(int(me['st'])).u8(me['things'])
     w.buf += struct.pack('>iii', *me['pos'])
     w.u16(len(players))
     for cid, name, pos, flags, blows in players:
@@ -218,7 +221,55 @@ def on_journal(session, msg):
         w.u16(len(names))
         for s in names:
             eso_transport.write_str(w, s)
+    w.u16(j['room'][0]).u16(j['room'][1]).u16(len(j['bag']))
+    for item, name, kind, text, count, value in j['bag']:
+        for s in (item, name, kind, text):
+            eso_transport.write_str(w, s)
+        w.u16(count).u16(value)
     session.send(msg.stream_id, LOCAL_JOURNAL, w.bytes())
+
+
+@registry.handler(LOCAL_THINGS, 'local_things')
+def on_things(session, msg):
+    try:
+        chests, locks, traders = session.context['world'].things(session)
+    except eso_world.WorldError as e:
+        return _refuse(session, msg, LOCAL_THINGS, e)
+    w = eso_protocol.ByteWriter().u8(1).u8(len(locks))
+    for name in locks:
+        eso_transport.write_str(w, name)
+    w.u16(len(chests))
+    for number, pos, level, state in chests:
+        w.buf += struct.pack('>HiiiBB', number, *pos, level, state)
+    w.u16(len(traders))
+    for name, wares in traders.items():
+        eso_transport.write_str(w, name)
+        w.u8(len(wares))
+        for item, title, text, price in wares:
+            for s in (item, title, text):
+                eso_transport.write_str(w, s)
+            w.u16(price)
+    session.send(msg.stream_id, LOCAL_THINGS, w.bytes())
+
+
+@registry.handler(LOCAL_DEED, 'local_deed')
+def on_deed(session, msg):
+    verb = 0
+    try:
+        r = eso_protocol.ByteReader(msg.payload)
+        verb, number = r.u8(), r.u16()
+        item, who = eso_transport.read_str(r), eso_transport.read_str(r)
+        if not 0 < verb < len(DEEDS):
+            raise eso_world.WorldError('unknown deed')
+        text, *n = session.context['world'].deed(session, DEEDS[verb], number, item, who)
+        done = 1
+    except eso_world.WorldError as e:
+        text, n, done = str(e), (0, 0, 0), 0
+    w = eso_protocol.ByteWriter().u8(1).u8(verb).u8(done)
+    eso_transport.write_str(w, text)
+    for v in n:
+        w.u16(v)
+    session.send(msg.stream_id, LOCAL_DEED, w.bytes())
 
 
 def build_server(config, world=None, log=None):

@@ -23,7 +23,7 @@ import struct
 
 IDLE, WALK, CHASE, ATTACK, STAGGER, DEAD, WINDUP, STUN, RETURN = range(9)
 CROUCH, BLOCK, DRAWN, SPRINT, CHARGE = 1, 2, 4, 8, 16      # player stance flags; DRAWN only shows
-OFF_BALANCE = 16          # added to the state number sent to clients
+OFF_BALANCE, SPOILS = 16, 32          # added to the state number sent to clients
 CELL = 10                 # one walk-grid cell = 1 m
 AGGRO, LEASH, GIVE_UP = 120, 450, 300
 SNEAK_FRONT, SNEAK_SIDE, SNEAK_BEHIND = 100, 50, 0   # how near a crouched player is noticed
@@ -32,7 +32,7 @@ RUN, STROLL = 67, 14      # units per second
 REEL, CALM = 2.0, 4.0     # seconds stunned; seconds it ignores players after giving up
 OPEN, STEADY = 7.0, 15.0  # seconds Off Balance, then seconds it cannot be again
 HEAVY, PUNISH = 2.0, 1.7  # a full heavy attack; the same on an Off Balance creature, on top
-RESPAWN = 20.0
+RESPAWN = 30.0
 
 
 class Nav:
@@ -159,7 +159,7 @@ class Sim:
         self.levels = {}                    # {player id: {skill: level}}, set by the caller
         self.dodging = set()                # players in the middle of a roll, set by the caller
         self.blocked = []                   # players who stopped a hit, once per hit, for the caller to take
-        self.uses, self.fallen = [], []     # (player, skill, amount) and (kin, players who hit it), for the caller to take
+        self.uses, self.fallen = [], []     # (player, skill, amount) and (kin, players who hit it, creature), for the caller to take
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
         for c in self.creatures.values():
             cell = self.nav.cell(c.x, c.z, 8)
@@ -441,7 +441,7 @@ class Sim:
         if unaware:
             self._rouse(c, player_id)
         if c.hp <= 0:
-            self.fallen.append((c.kin, set(c.by)))
+            self.fallen.append((c.kin, set(c.by), c.id))
             self._enter(c, DEAD, RESPAWN)
         elif bash and c.state == WINDUP and c.moves[c.move - 1].interrupt:
             self._topple(c, self.now)

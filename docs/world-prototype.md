@@ -57,8 +57,10 @@ positions are signed 32-bit, 0.1 m.
 | Opcode | Request | Reply after the leading ok byte |
 |---|---|---|
 | `0x7003` | `u32` world number | position, then `u16` count of (`u16` id, type, name, `u8` hostile, `u16` health) |
-| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, 2 and 4 together 0-2 for unseen / nearly seen / hunted, 8 out of breath), `u8` news counter (ask for the journal when it changes), `u8` stamina, position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, `u8` blow counter, plus 64 for a heavy attack or 128 for a bash); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, plus 16 while Off Balance, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
+| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, 2 and 4 together 0-2 for unseen / nearly seen / hunted, 8 out of breath), `u8` news counter (ask for the journal when it changes), `u8` stamina, `u8` things counter (ask `0x700A` again when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, `u8` blow counter, plus 64 for a heavy attack or 128 for a bash); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, plus 16 while Off Balance and 32 while something of yours lies on the body, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
 | `0x7005` | `u16` creature id, 0 for a blow at the air, `u8` 1 if heavy | `u16` damage dealt, 0 for a miss |
+| `0x700A` | none | locks: `u8` count, names; chests: `u16` count, each `u16` id, position, `u8` lock, `u8` 0 locked / 1 being picked / 2 open; traders: `u16` count, each name, `u8` count of wares, each id, name, text, `u16` price |
+| `0x700B` | `u8` verb, `u16` number, item id, person's name | `u8` verb, `u8` 1 if it worked, text or reason, three `u16` |
 | `0x7009` | `u8` 1 dodge roll, 2 break free | `u8` 1 if there was the stamina for it |
 | `0x7006` | `u8` stance: 1 crouched, 2 blocking, 4 weapon out, 8 sprinting, 16 charging a heavy attack | `u8` 1 |
 | `0x7007` | `u8` 1 to agree with what was just offered, else 0; `str` name of somebody within 8 m | `str` words (empty: nothing special), `str` reply the player may give |
@@ -105,6 +107,20 @@ This is our own design, informed by public descriptions of how such games play. 
 
 A heavy attack needs 0.75 s of charging, which the server times from the stance message. It deals twice the damage of a light one and gives back 19.
 A blocked heavy attack or an interrupted cast leaves a creature Off Balance for 7 s, and then immune for 15 s. A heavy attack in that time deals 70% more, gives back 70% more and knocks it down.
+
+### Bag, loot, trade and locks
+
+`items.json` in the content folder holds items, what each kin drops, the four locks and what each role sells. `chests` in a world's file lists where chests can appear, `chests_out` how many are there at once.
+
+- **Bag:** 60 places, stacks of 200. Every change to bag and purse is one transaction. New characters get the `starter` items once.
+- **Loot:** everybody who hit a creature gets their own. It lies on the body for the 30 s until the creature returns. Verb 1 takes everything of yours within 6 m. What does not fit stays there.
+- **Trade:** a person whose role is in `wares` sells those and buys everything at its value. The price is three times the value.
+- **Draughts:** one every 45 s, also across a reconnect.
+- **Locks:** verb 2 takes a lock for one player and returns its name, tenths of a second, the chance to force it and the picks left. Verb 3 says the pins are set, 4 that a pick broke, 5 forces the lock, 6 leaves. A blow, walking off or the clock end the hold. An opened chest goes after 8 s; another appears 10 minutes later, at least 60 m from any player.
+- Verbs 7, 8 and 9 use, sell and buy. Selling with no item id sells all trophies.
+- **Trust:** the pins are played on the client. The server checks who holds the lock and the time taken, not each pin. Good enough at home, not for a public server.
+
+The journal (`0x7008`) ends with `u16` places used, `u16` places, and the bag: `u16` count, each id, name, kind, text, `u16` count, `u16` value.
 
 Not covered yet: line of sight for noticing; allies healing or shielding each other.
 

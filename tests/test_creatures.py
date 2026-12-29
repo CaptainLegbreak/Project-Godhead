@@ -462,7 +462,7 @@ class SharedFightE2E(unittest.TestCase):
         r = eso_protocol.ByteReader(c.request(region.LOCAL_STATE).payload)
         assert r.u8() == 1
         hp, life = r.u16(), r.u8()
-        r.pos += 3 + 12
+        r.pos += 4 + 12
         names = []
         for _ in range(r.u16()):
             r.u64()

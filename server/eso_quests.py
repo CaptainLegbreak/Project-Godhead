@@ -19,7 +19,7 @@ import json
 import math
 import os
 
-SKILLS = ('Weapons', 'Blocking', 'Stealth')
+SKILLS = ('Weapons', 'Blocking', 'Stealth', 'Lockpicking')
 MAX_LEVEL = 100
 TALK_RANGE = 80      # 0.1 m
 
