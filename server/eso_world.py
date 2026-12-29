@@ -9,6 +9,7 @@ import secrets
 import threading
 import time
 
+import eso_accounts
 import eso_creatures
 import eso_items
 import eso_quests
@@ -469,8 +470,11 @@ class World:
                     'SELECT x,y,z FROM arena_positions WHERE character_id=? AND world=?',
                     (cid, number)).fetchone()
             pos = (r['x'], r['y'], r['z']) if r else arena.spawn
-            arena.join(cid, pos, self.store.get_character(cid)['name'],
-                       self.away.pop(cid, None), time.monotonic())
+            c = self.store.get_character(cid)
+            arena.join(cid, pos, c['name'], self.away.pop(cid, None), time.monotonic())
+            race = eso_accounts.RACES.index(c['race']) if c['race'] in eso_accounts.RACES else 0
+            arena.players[cid]['look'] = (race, c['sex'] << 4 | c['look'])
+            self.store.set_world(cid, number if number < 1 << 16 else 0)
             self.inside[session] = arena
             self._settle(arena)
             return pos, arena
@@ -514,7 +518,8 @@ class World:
                            | int(me['winded']) << 3)
             return (me,
                     [(i, p['name'], p['pos'], int(p['back'] is not None) | arena.showing(p) << 1
-                      | int(now < p['rolled'] + arena.ROLL_TIME) << 6, p['act'])
+                      | int(now < p['rolled'] + arena.ROLL_TIME) << 6, p['act'],
+                      p.get('look', (0, 0)))
                      for i, p in sorted(arena.players.items())],
                     [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp),
                       c.state | (eso_creatures.OFF_BALANCE if now < c.off and c.state != eso_creatures.DEAD else 0)

@@ -91,6 +91,7 @@ def _pack_char(w, c):
     w.u16(c['level'])
     eso_transport.write_str(w, c['zone'])
     w.u8(c['slot'])
+    w.u8(c['sex']).u8(c['look']).u16(c['world'])
 
 
 @registry.handler(CHAR_LIST, 'character_list')
@@ -108,15 +109,15 @@ def on_list(session, msg):
 @registry.handler(CHAR_CREATE, 'character_create')
 def on_create(session, msg):
     """0x0117: REAL persist. LOCAL payload: name, race, class, alliance, sex(u8),
-    body/face(str), level(u16). sex and body/face are accepted but not persisted (the
-    store schema has no column for them). Replies 0x0118."""
+    look(str: a small number), level(u16). sex: 0 male, 1 female. Replies 0x0118."""
     r = eso_protocol.ByteReader(msg.payload)
     name = eso_transport.read_str(r)
     race = eso_transport.read_str(r)
     cls = eso_transport.read_str(r)
     alliance = eso_transport.read_str(r)
-    _sex = r.u8()                      # accepted, not stored (schema limitation)
-    _body_face = eso_transport.read_str(r)
+    sex = r.u8()
+    look = eso_transport.read_str(r)
+    look = int(look) if look.isdecimal() and len(look) < 4 else 0
     level = r.u16() or 1
     aid = session.state.get('account_id')
     w = eso_protocol.ByteWriter()
@@ -126,7 +127,8 @@ def on_create(session, msg):
         session.send(msg.stream_id, CHAR_CREATE_OK, w.bytes())
         return
     try:
-        cid = _store(session).create_character(aid, name, race, cls, alliance, level=level)
+        cid = _store(session).create_character(aid, name, race, cls, alliance, level=level,
+                                              sex=sex, look=look)
     except eso_accounts.StoreError as e:
         w.u8(0)
         eso_transport.write_str(w, str(e))
@@ -210,8 +212,10 @@ def parse_character_list(payload):
         level = r.u16()
         zone = eso_transport.read_str(r)
         slot = r.u8()
+        sex, look, world = r.u8(), r.u8(), r.u16()
         out.append({'id': cid, 'name': name, 'race': race, 'cls': cls,
-                    'alliance': alliance, 'level': level, 'zone': zone, 'slot': slot})
+                    'alliance': alliance, 'level': level, 'zone': zone, 'slot': slot,
+                    'sex': sex, 'look': look, 'world': world})
     return out
 
 

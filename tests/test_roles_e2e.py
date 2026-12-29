@@ -11,6 +11,7 @@ an orchestrator restart with a file-backed DB), and graceful handling of unknown
     python -m unittest discover -s tests -v
 """
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 sys.path.insert(0, os.path.join(ROOT, 'server'))
 
+import eso_accounts
 import eso_char_server    # noqa: E402
 import eso_config         # noqa: E402
 import eso_lobby_server   # noqa: E402
@@ -97,6 +99,31 @@ class RolesE2E(unittest.TestCase):
         self.assertIn('race', res['message'])
         # connection still usable afterward
         self.assertEqual(self.roster(c), [])
+
+    def test_sex_and_look_are_kept_and_checked(self):
+        orch = self.start()
+        c = self.char_client(orch)
+        make = lambda *a, **k: eso_char_server.parse_create_ok(c.request(
+            eso_char_server.CHAR_CREATE, eso_char_server.build_create(*a, **k)).payload)
+        self.assertTrue(make('Aranel', 'Bosmer', 'Warden', 'Ebonheart Pact', sex=1, body_face='3')['ok'])
+        self.assertFalse(make('Bad', 'Bosmer', 'Warden', 'Ebonheart Pact', sex=2)['ok'])
+        self.assertFalse(make('Bad', 'Bosmer', 'Warden', 'Ebonheart Pact', body_face='99')['ok'])
+        self.assertFalse(make('N' * 26, 'Bosmer', 'Warden', 'Ebonheart Pact')['ok'])
+        self.assertEqual([(x['sex'], x['look'], x['world']) for x in self.roster(c)], [(1, 3, 0)])
+
+    def test_older_saves_gain_the_new_columns(self):
+        db = os.path.join(tempfile.mkdtemp(prefix='godhead-old-'), 'eso.db')
+        old = sqlite3.connect(db)
+        old.executescript(eso_accounts.SCHEMA)
+        old.execute("INSERT INTO accounts VALUES(1,'a',0)")
+        old.execute("INSERT INTO characters(account_id,name,race,cls,alliance,zone,slot,created_at)"
+                    " VALUES(1,'Old','Nord','Templar','Ebonheart Pact','Bleakrock Isle',0,0)")
+        old.commit(); old.close()
+        for _ in range(2):
+            s = eso_accounts.AccountStore(db)
+            c = s.list_characters(1)[0]
+            s.close()
+            self.assertEqual((c['name'], c['sex'], c['look'], c['world']), ('Old', 0, 0, 0))
 
     def test_persistence_across_connections(self):
         orch = self.start()

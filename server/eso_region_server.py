@@ -138,10 +138,10 @@ def on_state(session, msg):
     w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news']).u8(int(me['st'])).u8(me['things'])
     w.buf += struct.pack('>iii', *me['pos'])
     w.u16(len(players))
-    for cid, name, pos, flags, blows in players:
+    for cid, name, pos, flags, blows, look in players:
         w.u64(cid)
         eso_transport.write_str(w, name)
-        w.buf += struct.pack('>iiiBB', *pos, flags, blows)
+        w.buf += struct.pack('>iiiBBBB', *pos, flags, blows, *look)
     w.u16(len(creatures))
     for c in creatures:
         w.buf += struct.pack('>HiiihHBBB', *c[:-1])

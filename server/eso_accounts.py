@@ -41,6 +41,7 @@ STARTER_ZONE = {
     "Ebonheart Pact": "Bleakrock Isle",
 }
 LEVEL_MIN, LEVEL_MAX = 1, 100
+NAME_MAX = 25
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -86,6 +87,10 @@ class AccountStore:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
+        have = {r['name'] for r in self.db.execute('PRAGMA table_info(characters)')}
+        for column in ('sex', 'look', 'world'):     # saves made before these existed
+            if column not in have:
+                self.db.execute(f'ALTER TABLE characters ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0')
         self.db.commit()
         self._lock = threading.RLock()
 
@@ -115,10 +120,14 @@ class AccountStore:
 
     # ── characters ───────────────────────────────────────────────────────────
     @_locked
-    def create_character(self, account_id, name, race, cls, alliance, level=1, zone=None):
+    def create_character(self, account_id, name, race, cls, alliance, level=1, zone=None, sex=0, look=0):
         name = (name or "").strip()
         if not name:
             raise StoreError("character name is empty")
+        if len(name) > NAME_MAX:
+            raise StoreError(f"character name is longer than {NAME_MAX} characters")
+        if sex not in (0, 1) or not 0 <= look <= 15:
+            raise StoreError("unknown appearance")
         if race not in RACES:
             raise StoreError(f"unknown race {race!r} (one of {', '.join(RACES)})")
         if cls not in CLASSES and not cls.startswith("Custom:"):
@@ -134,9 +143,9 @@ class AccountStore:
             slot = self._next_slot(account_id)
             try:
                 cur = self.db.execute(
-                    "INSERT INTO characters(account_id,name,race,cls,alliance,level,zone,slot,created_at)"
-                    " VALUES(?,?,?,?,?,?,?,?,?)",
-                    (account_id, name, race, cls, alliance, level, zone, slot, int(time.time())))
+                    "INSERT INTO characters(account_id,name,race,cls,alliance,level,zone,slot,created_at,sex,look)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    (account_id, name, race, cls, alliance, level, zone, slot, int(time.time()), sex, look))
                 self.db.commit()
             except sqlite3.IntegrityError as e:
                 raise StoreError(f"character name {name!r} is taken" if "name" in str(e) else str(e))
@@ -163,6 +172,12 @@ class AccountStore:
         if not (LEVEL_MIN <= level <= LEVEL_MAX):
             raise StoreError(f"level {level} out of range {LEVEL_MIN}-{LEVEL_MAX}")
         self.db.execute("UPDATE characters SET level=? WHERE id=?", (level, char_id))
+        self.db.commit()
+
+    @_locked
+    def set_world(self, char_id, world):
+        """Remembers where a character last was, so the client can send it back there."""
+        self.db.execute("UPDATE characters SET world=? WHERE id=?", (world, char_id))
         self.db.commit()
 
     @_locked
