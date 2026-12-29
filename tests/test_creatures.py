@@ -232,6 +232,68 @@ class PlayerTest(unittest.TestCase):
         self.assertGreater(a.strike(7, 1, 10.6), 0)
 
 
+class CombatRecordTest(unittest.TestCase):
+    def setUp(self):
+        self.store = eso_accounts.AccountStore()
+        self.log = []
+        self.w = eso_world.World(self.store, log=self.log.append)
+        self.cid = self.store.create_character(self.store.create_account('A'), 'A', 'Nord', 'Sorcerer',
+                                               'Ebonheart Pact')
+        self.enter('s')
+
+    def tearDown(self):
+        self.w.stop()
+        self.store.close()
+
+    def enter(self, session, world=5):
+        self.w.enter(self.w.issue(self.cid), session)
+        self.w.select(session, world)
+
+    def me(self, session='s'):
+        return self.w.inside[session].players[self.cid]
+
+    def wound(self, hp=31):
+        self.me().update(hp=hp, hurt=time.monotonic())
+
+    def test_choosing_the_same_world_changes_nothing(self):
+        self.w.move('s', 5, 0, 0)
+        self.wound()
+        self.assertEqual(self.w.select('s', 5)[0], (5, 0, 0))
+        self.assertEqual(self.me()['hp'], 31)
+
+    def test_wounds_follow_to_another_world_and_through_a_reconnect(self):
+        self.wound()
+        self.w.select('s', 6)
+        self.assertEqual(self.me()['hp'], 31)
+        self.w.leave('s')
+        self.enter('t')
+        self.assertEqual(self.me('t')['hp'], 31)
+
+    def test_time_away_heals_and_defeat_is_not_escaped(self):
+        self.wound()
+        self.w.leave('s')
+        away = self.w.away[self.cid]
+        away['left'] -= 25
+        away['hurt'] -= 25
+        self.enter('s')
+        self.assertAlmostEqual(self.me()['hp'], 31 + 20 * 1.5, delta=1)
+        self.me().update(hp=0.0, back=time.monotonic() + 4)
+        self.w.leave('s')
+        self.enter('s')
+        self.assertIsNotNone(self.me()['back'])
+        self.assertEqual(self.me()['hp'], 0)
+
+    def test_held_player_falls_but_does_not_walk(self):
+        self.me()['held'] = time.monotonic() + 5
+        p = self.w.move('s', 6, -3, 2)
+        self.assertEqual((p['x'], p['y'], p['z']), (0, -3, 0))
+        self.me()['held'] = 0
+        self.assertEqual(self.w.move('s', 6, -3, 2)['x'], 6)
+
+    def test_an_empty_world_is_reported(self):
+        self.assertTrue(any('warning: no creatures' in line for line in self.log), self.log)
+
+
 class StoreThreadsTest(unittest.TestCase):
     def test_many_threads_can_create_characters_at_once(self):
         store = eso_accounts.AccountStore()

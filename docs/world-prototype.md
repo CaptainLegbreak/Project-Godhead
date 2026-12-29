@@ -87,3 +87,8 @@ and may add a `route` of `[x, z]` points to patrol. See the top of `server/eso_c
 
 This is our own design, informed by public descriptions of how such games play. It is not retail server code.
 Not covered yet: stamina, so blocking is free; line of sight for noticing; allies healing or shielding each other.
+
+Choosing the world a character is already in changes nothing. Wounds, a defeat and cooldowns follow a
+character to another world and through a reconnect, with time away counting as rest. They are kept in
+memory, so a server restart clears them. A held player can fall but not walk. The server log names each
+world's creature count and warns when its content or walk grid is missing.

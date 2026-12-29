@@ -26,9 +26,15 @@ class Arena:
         self.sim = eso_creatures.Sim(specs, nav)
         self.players = {}
 
-    def join(self, cid, pos, name=''):
-        self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
+    def join(self, cid, pos, name='', before=None, now=0.0):
+        """before: this character's record from when it last left a world."""
+        p = self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
                              'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0}
+        if before:      # wounds, a defeat and cooldowns go along; time away counts as rest
+            p.update({k: before[k] for k in ('hp', 'hurt', 'life', 'back', 'swing', 'held', 'free')})
+            if p['back'] is None:
+                rest = now - max(before['left'], before['hurt'] + self.REGEN_DELAY)
+                p['hp'] = min(self.MAX_HP, p['hp'] + self.REGEN * max(0.0, rest))
 
     def tick(self, dt, now):
         for p in self.players.values():
@@ -60,7 +66,7 @@ class World:
     TICK, FLUSH = 0.1, 5.0
 
     def __init__(self, store, token_lifetime=60, spawn=(0, 0, 0),
-                 data_dir=None, content_dir=None):
+                 data_dir=None, content_dir=None, log=lambda *_: None):
         self.store = store
         self.token_lifetime = token_lifetime
         self.spawn = tuple(spawn)
@@ -68,7 +74,9 @@ class World:
         self.tokens = {}
         self.online = {}
         self.data_dir, self.content_dir = data_dir, content_dir
+        self.log = log
         self.arenas = {}
+        self.away = {}        # character -> combat record since leaving a world; forgotten on restart
         self.inside = {}      # session -> arena; sessions not listed use the plain default world
         self._stop = threading.Event()
         self._thread = None
@@ -132,13 +140,22 @@ class World:
             specs = (eso_creatures.load_specs(os.path.join(self.content_dir, f'{number}.json'))
                      if self.content_dir else [])
             self.arenas[number] = Arena(number, spawn, specs, nav)
+            self.log(f'world {number}: {len(specs)} creatures, '
+                     f'{len(nav.cells) if nav else 0} walkable cells')
+            if not specs:
+                self.log(f'  warning: no creatures; looked for {number}.json in {self.content_dir or "(no folder set)"}')
+            elif not nav or not nav.cells:
+                self.log('  warning: no nav.bin, so creatures walk through walls')
         return self.arenas[number]
 
     def _exit(self, session):
         arena = self.inside.pop(session, None)
         if arena:
             self._save(arena, self.online[session])
-            arena.players.pop(self.online[session], None)
+            cid = self.online[session]
+            p = arena.players.pop(cid, None)
+            if p:
+                self.away[cid] = dict(p, left=time.monotonic())
 
     def _save(self, arena, cid):
         with self.store._lock:
@@ -162,13 +179,16 @@ class World:
                    for a in self.arenas.values()):
                 raise WorldError('character is already in a world')
             arena = self._arena(number)
+            if self.inside.get(session) is arena:       # already here: nothing changes
+                return arena.players[cid]['pos'], arena
             self._exit(session)
             with self.store._lock:
                 r = self.store.db.execute(
                     'SELECT x,y,z FROM arena_positions WHERE character_id=? AND world=?',
                     (cid, number)).fetchone()
             pos = (r['x'], r['y'], r['z']) if r else arena.spawn
-            arena.join(cid, pos, self.store.get_character(cid)['name'])
+            arena.join(cid, pos, self.store.get_character(cid)['name'],
+                       self.away.pop(cid, None), time.monotonic())
             self.inside[session] = arena
             return pos, arena
 
@@ -255,6 +275,8 @@ class World:
                     raise WorldError('character is down')
                 if max(abs(a - b) for a, b in zip((x, y, z), me['pos'])) > 10:
                     raise WorldError('move exceeds 10 units per update')
+                if time.monotonic() < me['held']:       # may still fall, but not walk
+                    x, z = me['pos'][0], me['pos'][2]
                 me['pos'] = (x, y, z)
                 return {'id': cid, 'x': x, 'y': y, 'z': z}
             old = self.position(cid)
