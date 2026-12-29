@@ -57,9 +57,11 @@ positions are signed 32-bit, 0.1 m.
 | Opcode | Request | Reply after the leading ok byte |
 |---|---|---|
 | `0x7003` | `u32` world number | position, then `u16` count of (`u16` id, type, name, `u8` hostile, `u16` health) |
-| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, then 0-2 for unseen / nearly seen / hunted), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
+| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, then 0-2 for unseen / nearly seen / hunted), `u8` news counter (ask for the journal when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
 | `0x7005` | `u16` creature id | `u16` damage dealt, 0 for a miss |
 | `0x7006` | `u8` stance: 1 crouched, 2 blocking | `u8` 1 |
+| `0x7007` | `u8` 1 to agree with what was just offered, else 0; `str` name of somebody within 8 m | `str` words (empty: nothing special), `str` reply the player may give |
+| `0x7008` | empty | `u32` gold; skills (`str`, `u16` level, `u8` percent); quests (`str` name, `str` step, `u16` count, `u16` needed, `u8` done, spots as `i32` x, z); names worth talking to; news since the last look |
 
 One server holds any number of worlds, and each character keeps a position per world. Creatures
 think ten times a second while someone is in their world. The server decides hits, damage, death
@@ -92,3 +94,14 @@ Choosing the world a character is already in changes nothing. Wounds, a defeat a
 character to another world and through a reconnect, with time away counting as rest. They are kept in
 memory, so a server restart clears them. A held player can fall but not walk. The server log names each
 world's creature count and warns when its content or walk grid is missing.
+
+## Quests, gold and skills
+
+Quests come from `quests.json` in the content folder; `server/eso_quests.py` describes the format. Steps are
+`visit`, `kill` and `talk`; a talk step naming several people is a choice. Everybody who hit a creature gets
+credit for it. Each step is one database transaction that only succeeds from the step before, so a reward is
+paid once even if the client repeats itself, the connection drops or the server forgets it has paid.
+
+Skills grow by use, up to level 100: Weapons (damage dealt), Blocking (damage met with a raised guard) and
+Stealth (blows from hiding). At 100 they double damage, stop three quarters instead of half, and double the
+bonus from hiding. Skill use is written every few seconds, so a crash can lose that much.

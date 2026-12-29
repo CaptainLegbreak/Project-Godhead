@@ -33,6 +33,8 @@ LOCAL_WORLD = 0x7003        # choose a numbered world, get the creature list
 LOCAL_STATE = 0x7004        # own health, other players, creature states
 LOCAL_STRIKE = 0x7005       # hit one creature
 LOCAL_STANCE = 0x7006       # 1 = crouched, 2 = blocking
+LOCAL_TALK = 0x7007         # speak to somebody near, or agree to what they said
+LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
 
 registry = eso_transport.Registry('region')
 
@@ -129,7 +131,7 @@ def on_state(session, msg):
         me, players, creatures = session.context['world'].state(session)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STATE, e)
-    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags'])
+    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news'])
     w.buf += struct.pack('>iii', *me['pos'])
     w.u16(len(players))
     for cid, name, pos, down in players:
@@ -164,6 +166,46 @@ def on_stance(session, msg):
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STANCE, e)
     session.send(msg.stream_id, LOCAL_STANCE, b'\x01')
+
+
+@registry.handler(LOCAL_TALK, 'local_talk')
+def on_talk(session, msg):
+    try:
+        r = eso_protocol.ByteReader(msg.payload)
+        agree, name = r.u8(), eso_transport.read_str(r)
+        if r.eof:
+            raise eso_world.WorldError('talk needs an answer byte and a name')
+        text, button = session.context['world'].talk(session, name, agree == 1)
+    except eso_world.WorldError as e:
+        return _refuse(session, msg, LOCAL_TALK, e)
+    w = eso_protocol.ByteWriter().u8(1)
+    for s in (text or '', button):
+        eso_transport.write_str(w, s)
+    session.send(msg.stream_id, LOCAL_TALK, w.bytes())
+
+
+@registry.handler(LOCAL_JOURNAL, 'local_journal')
+def on_journal(session, msg):
+    try:
+        j = session.context['world'].journal(session)
+    except eso_world.WorldError as e:
+        return _refuse(session, msg, LOCAL_JOURNAL, e)
+    w = eso_protocol.ByteWriter().u8(1).u32(j['gold']).u8(len(j['skills']))
+    for name, level, percent in j['skills']:
+        eso_transport.write_str(w, name)
+        w.u16(level).u8(percent)
+    w.u16(len(j['quests']))
+    for q in j['quests']:
+        eso_transport.write_str(w, q['name'])
+        eso_transport.write_str(w, q['text'])
+        w.u16(q['count']).u16(q['need']).u8(q['done']).u8(len(q['spots']))
+        for x, z in q['spots']:
+            w.buf += struct.pack('>ii', x, z)
+    for names in (j['callers'], j['notes']):
+        w.u16(len(names))
+        for s in names:
+            eso_transport.write_str(w, s)
+    session.send(msg.stream_id, LOCAL_JOURNAL, w.bytes())
 
 
 def build_server(config, world=None, log=None):

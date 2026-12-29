@@ -350,6 +350,7 @@ class SharedFightE2E(unittest.TestCase):
         assert r.u8() == 1
         hp, life = r.u16(), r.u8()
         r.u8()
+        r.u8()
         r.pos += 12
         names = []
         for _ in range(r.u16()):

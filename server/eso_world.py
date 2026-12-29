@@ -3,12 +3,14 @@
 Coordinates are signed integer test units. This is an original research protocol,
 not a claim about ESO's retail world format or coordinate system.
 """
+import json
 import os
 import secrets
 import threading
 import time
 
 import eso_creatures
+import eso_quests
 
 
 class WorldError(ValueError):
@@ -75,6 +77,9 @@ class World:
         self.online = {}
         self.data_dir, self.content_dir = data_dir, content_dir
         self.log = log
+        self.quests = eso_quests.Quests(store, eso_quests.load(
+            os.path.join(content_dir, 'quests.json') if content_dir else None))
+        self.people = {}      # world number -> {name: [positions]}
         self.arenas = {}
         self.away = {}        # character -> combat record since leaving a world; forgotten on restart
         self.inside = {}      # session -> arena; sessions not listed use the plain default world
@@ -140,6 +145,7 @@ class World:
             specs = (eso_creatures.load_specs(os.path.join(self.content_dir, f'{number}.json'))
                      if self.content_dir else [])
             self.arenas[number] = Arena(number, spawn, specs, nav)
+            self.people[number] = self._people(number)
             self.log(f'world {number}: {len(specs)} creatures, '
                      f'{len(nav.cells) if nav else 0} walkable cells')
             if not specs:
@@ -147,6 +153,45 @@ class World:
             elif not nav or not nav.cells:
                 self.log('  warning: no nav.bin, so creatures walk through walls')
         return self.arenas[number]
+
+    def _people(self, number):
+        """Where everybody who can be spoken to stands."""
+        out, path = {}, os.path.join(self.content_dir or '', f'{number}.json')
+        if self.content_dir and os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                d = json.load(f)
+            for n in d.get('npcs', []):
+                out.setdefault(n['name'], []).append(tuple(int(v * 10) for v in n['pos']))
+        return out
+
+    def _settle(self, arena):
+        """Skill use and kills since last time go into the books."""
+        uses, fallen = arena.sim.uses, arena.sim.fallen
+        arena.sim.uses, arena.sim.fallen = [], []
+        for cid, skill, amount in uses:
+            if cid in arena.players:
+                self.quests.use(cid, skill, amount)
+        for kin, by in fallen:
+            for cid in by:
+                if cid in arena.players:
+                    self.quests.killed(cid, arena.number, kin)
+        arena.sim.levels = {cid: self.quests.levels(cid) for cid in arena.players}
+
+    def talk(self, session, name, agree):
+        """(text or None, reply label)"""
+        with self.lock:
+            arena, cid = self._in(session)
+            me = arena.players[cid]
+            spots = self.people[arena.number].get(name, [])
+            if me['back'] is not None or not any(
+                    max(abs(a - b) for a, b in zip(me['pos'], p)) < eso_quests.TALK_RANGE for p in spots):
+                raise WorldError('nobody by that name is near')
+            return self.quests.talk(cid, arena.number, name, agree) or (None, '')
+
+    def journal(self, session):
+        with self.lock:
+            arena, cid = self._in(session)
+            return self.quests.view(cid, arena.number, self.people[arena.number])
 
     def _exit(self, session):
         arena = self.inside.pop(session, None)
@@ -156,11 +201,13 @@ class World:
             p = arena.players.pop(cid, None)
             if p:
                 self.away[cid] = dict(p, left=time.monotonic())
+            self.quests.close(cid)
 
     def _save(self, arena, cid):
         with self.store._lock:
             if self.store.get_character(cid) is None:
                 return
+            self.quests.save(cid)
             p = arena.players[cid]
             pos = arena.spawn if p['back'] is not None else p['pos']
             self.store.db.execute('INSERT OR REPLACE INTO arena_positions VALUES(?,?,?,?,?)',
@@ -190,6 +237,7 @@ class World:
             arena.join(cid, pos, self.store.get_character(cid)['name'],
                        self.away.pop(cid, None), time.monotonic())
             self.inside[session] = arena
+            self._settle(arena)
             return pos, arena
 
     def _in(self, session):
@@ -201,7 +249,9 @@ class World:
     def strike(self, session, creature_id):
         with self.lock:
             arena, cid = self._in(session)
-            return arena.strike(cid, creature_id, time.monotonic())
+            dealt = arena.strike(cid, creature_id, time.monotonic())
+            self._settle(arena)
+            return dealt
 
     def stance(self, session, flags):
         with self.lock:
@@ -212,7 +262,7 @@ class World:
         """(own record, [(id, name, position, 1 down | 2 crouched | 4 blocking)], creatures) for the session's world."""
         with self.lock:
             arena, cid = self._in(session)
-            me = dict(arena.players[cid])
+            me = dict(arena.players[cid], news=self.quests.open(cid)['news'])
             me['flags'] = (int(time.monotonic() < me['held'])
                            | arena.sim.noticed(cid, me['pos']) << 1)
             return (me,
@@ -234,6 +284,7 @@ class World:
                 for arena in self.arenas.values():
                     if arena.players:
                         arena.tick(min(now - last, 0.5), now)
+                        self._settle(arena)
                 if now - flushed > self.FLUSH:
                     flushed = now
                     for arena in self.arenas.values():
@@ -278,6 +329,7 @@ class World:
                 if time.monotonic() < me['held']:       # may still fall, but not walk
                     x, z = me['pos'][0], me['pos'][2]
                 me['pos'] = (x, y, z)
+                self.quests.moved(cid, arena.number, x, z)
                 return {'id': cid, 'x': x, 'y': y, 'z': z}
             old = self.position(cid)
             if max(abs(x-old['x']), abs(y-old['y']), abs(z-old['z'])) > 10:

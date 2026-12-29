@@ -117,6 +117,7 @@ class Creature:
         self.yaw, self.state, self.timer = 0.0, IDLE, 0.0
         self.target, self.seq, self.hit_done = 0, 0, True
         self.path, self.repath = [], 0.0
+        self.by = set()         # players who hit it in this fight
         self.kin = str(spec.get('kin', self.type))
         self.run = float(spec.get('run', RUN / 10)) * 10
         self.stroll = float(spec.get('stroll', STROLL / 10)) * 10
@@ -150,6 +151,8 @@ class Sim:
         self.nav = nav or Nav()
         self.rng = rng or random.Random()
         self.stance, self.now = {}, 0.0     # {player id: flags}, set by the caller
+        self.levels = {}                    # {player id: {skill: level}}, set by the caller
+        self.uses, self.fallen = [], []     # (player, skill, amount) and (kin, players who hit it), for the caller to take
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
         for c in self.creatures.values():
             cell = self.nav.cell(c.x, c.z, 8)
@@ -233,13 +236,18 @@ class Sim:
     def _give_up(self, c):
         """Back home at a run, healed and out of reach until it gets there."""
         c.target, c.hp = 0, c.max_hp
+        c.by.clear()
         self._enter(c, RETURN, 20)
 
     # -- fighting -----------------------------------------------------------------------
 
     def _hurt(self, c, pid, power, hold, block, hits):
         guard = self.stance.get(pid, 0) & BLOCK
-        hits.append((pid, c.damage * power * (0.5 if guard else 1), 0 if guard else hold))
+        # blocking stops half, and up to three quarters at level 100
+        taken = 0.5 - 0.0025 * self.levels.get(pid, {}).get('Blocking', 0) if guard else 1
+        if guard:
+            self.uses.append((pid, 'Blocking', c.damage * power))
+        hits.append((pid, c.damage * power * taken, 0 if guard else hold))
         return bool(guard and block)
 
     def _land(self, c, m, players, hits):
@@ -326,6 +334,7 @@ class Sim:
                 if c.timer <= 0:
                     c.hp, (c.x, c.y, c.z) = c.max_hp, c.home
                     c.target, c.leg = 0, 0
+                    c.by.clear()
                     self._enter(c, IDLE, 3)
                 continue
             t = players.get(c.target)
@@ -390,12 +399,20 @@ class Sim:
         stance, unaware = self.stance.get(player_id, 0), not c.target
         ambush = unaware and stance & CROUCH
         bash = stance & BLOCK
-        damage *= 0.25 if bash else 2 if ambush else 1.5 if c.state == STUN else 1
+        skill = self.levels.get(player_id, {})
+        damage *= 1 + 0.01 * skill.get('Weapons', 0)        # twice as hard at level 100
+        damage *= (0.25 if bash else 2 + 0.02 * skill.get('Stealth', 0) if ambush
+                   else 1.5 if c.state == STUN else 1)
         dealt = min(c.hp, max(1, int(damage)))
         c.hp -= dealt
+        c.by.add(player_id)
+        self.uses.append((player_id, 'Weapons', dealt))
+        if ambush:
+            self.uses.append((player_id, 'Stealth', dealt))
         if unaware:
             self._rouse(c, player_id)
         if c.hp <= 0:
+            self.fallen.append((c.kin, set(c.by)))
             self._enter(c, DEAD, RESPAWN)
         elif ambush or (bash and c.state == WINDUP and c.moves[c.move - 1].interrupt):
             self._enter(c, STUN, REEL)
