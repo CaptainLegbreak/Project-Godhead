@@ -32,9 +32,10 @@ LOCAL_SNAPSHOT = 0x7002
 LOCAL_WORLD = 0x7003        # choose a numbered world, get the creature list
 LOCAL_STATE = 0x7004        # own health, other players, creature states
 LOCAL_STRIKE = 0x7005       # hit one creature
-LOCAL_STANCE = 0x7006       # 1 = crouched, 2 = blocking, 4 = weapon out
+LOCAL_STANCE = 0x7006       # 1 = crouched, 2 = blocking, 4 = weapon out, 8 = sprinting, 16 = charging a heavy attack
 LOCAL_TALK = 0x7007         # speak to somebody near, or agree to what they said
 LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
+LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free
 
 registry = eso_transport.Registry('region')
 
@@ -131,13 +132,13 @@ def on_state(session, msg):
         me, players, creatures = session.context['world'].state(session)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STATE, e)
-    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news'])
+    w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news']).u8(int(me['st']))
     w.buf += struct.pack('>iii', *me['pos'])
     w.u16(len(players))
-    for cid, name, pos, down in players:
+    for cid, name, pos, flags, blows in players:
         w.u64(cid)
         eso_transport.write_str(w, name)
-        w.buf += struct.pack('>iiiB', *pos, down)
+        w.buf += struct.pack('>iiiBB', *pos, flags, blows)
     w.u16(len(creatures))
     for c in creatures:
         w.buf += struct.pack('>HiiihHBBB', *c[:-1])
@@ -149,9 +150,10 @@ def on_state(session, msg):
 @registry.handler(LOCAL_STRIKE, 'local_strike')
 def on_strike(session, msg):
     try:
-        if len(msg.payload) != 2:
-            raise eso_world.WorldError('strike needs one unsigned 16-bit creature id')
-        dealt = session.context['world'].strike(session, struct.unpack('>H', msg.payload)[0])
+        if len(msg.payload) != 3:
+            raise eso_world.WorldError('strike needs one unsigned 16-bit creature id and one byte, 1 if heavy')
+        creature, heavy = struct.unpack('>HB', msg.payload)
+        dealt = session.context['world'].strike(session, creature, heavy == 1)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STRIKE, e)
     session.send(msg.stream_id, LOCAL_STRIKE, struct.pack('>BH', 1, dealt))
@@ -166,6 +168,17 @@ def on_stance(session, msg):
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STANCE, e)
     session.send(msg.stream_id, LOCAL_STANCE, b'\x01')
+
+
+@registry.handler(LOCAL_ACT, 'local_act')
+def on_act(session, msg):
+    try:
+        if len(msg.payload) != 1:
+            raise eso_world.WorldError('act needs one byte')
+        done = session.context['world'].act(session, msg.payload[0])
+    except eso_world.WorldError as e:
+        return _refuse(session, msg, LOCAL_ACT, e)
+    session.send(msg.stream_id, LOCAL_ACT, bytes([1, int(done)]))
 
 
 @registry.handler(LOCAL_TALK, 'local_talk')

@@ -57,9 +57,10 @@ positions are signed 32-bit, 0.1 m.
 | Opcode | Request | Reply after the leading ok byte |
 |---|---|---|
 | `0x7003` | `u32` world number | position, then `u16` count of (`u16` id, type, name, `u8` hostile, `u16` health) |
-| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, then 0-2 for unseen / nearly seen / hunted), `u8` news counter (ask for the journal when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
-| `0x7005` | `u16` creature id | `u16` damage dealt, 0 for a miss |
-| `0x7006` | `u8` stance: 1 crouched, 2 blocking, 4 weapon out | `u8` 1 |
+| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, 2 and 4 together 0-2 for unseen / nearly seen / hunted, 8 out of breath), `u8` news counter (ask for the journal when it changes), `u8` stamina, position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, `u8` blow counter, plus 64 for a heavy attack or 128 for a bash); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, plus 16 while Off Balance, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
+| `0x7005` | `u16` creature id, 0 for a blow at the air, `u8` 1 if heavy | `u16` damage dealt, 0 for a miss |
+| `0x7009` | `u8` 1 dodge roll, 2 break free | `u8` 1 if there was the stamina for it |
+| `0x7006` | `u8` stance: 1 crouched, 2 blocking, 4 weapon out, 8 sprinting, 16 charging a heavy attack | `u8` 1 |
 | `0x7007` | `u8` 1 to agree with what was just offered, else 0; `str` name of somebody within 8 m | `str` words (empty: nothing special), `str` reply the player may give |
 | `0x7008` | empty | `u32` gold; skills (`str`, `u16` level, `u8` percent); quests (`str` name, `str` step, `u16` count, `u16` needed, `u8` done, spots as `i32` x, z); names worth talking to; news since the last look |
 
@@ -88,7 +89,24 @@ and may add a `route` of `[x, z]` points to patrol. See the top of `server/eso_c
 - A creature that loses its target runs home healed and cannot be hurt on the way.
 
 This is our own design, informed by public descriptions of how such games play. It is not retail server code.
-Not covered yet: stamina, so blocking is free; line of sight for noticing; allies healing or shielding each other.
+### Stamina
+
+100 points. Prices are ESO's own, as a share of a bare level 50 bar.
+
+| Action | Price | Rules |
+|---|---|---|
+| Dodge roll | 34 | One second in which nothing hits, except marked areas. A third more each time within 4 s |
+| Break free | 45 | Ends a hold; nothing holds you for 7 s |
+| Block | 15 per hit | At 0 the guard is down until 10 are back. Nothing comes back while the button is held |
+| Bash | 6 | |
+| Sprint, sneak | 4 and 2 per second | Only while moving |
+
+2.1 come back per second, three times that when nothing hunts you and the last hit was 5 s ago (our own guess; ESO's factor is unknown).
+
+A heavy attack needs 0.75 s of charging, which the server times from the stance message. It deals twice the damage of a light one and gives back 19.
+A blocked heavy attack or an interrupted cast leaves a creature Off Balance for 7 s, and then immune for 15 s. A heavy attack in that time deals 70% more, gives back 70% more and knocks it down.
+
+Not covered yet: line of sight for noticing; allies healing or shielding each other.
 
 Choosing the world a character is already in changes nothing. Wounds, a defeat and cooldowns follow a
 character to another world and through a reconnect, with time away counting as rest. They are kept in

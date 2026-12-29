@@ -21,7 +21,12 @@ class Arena:
     """One loaded world: its creatures, and the players standing in it."""
     MAX_HP, REGEN, REGEN_DELAY, DOWN = 100.0, 1.5, 5.0, 4.0
     COOLDOWN, DAMAGE = 0.5, (16, 26)
-    FREE = 5.0            # seconds nothing can hold a player again
+    FREE = 7.0            # seconds nothing can hold a player again
+    # Stamina: ESO's own costs as a share of a bare level 50 bar (docs/world-prototype.md)
+    MAX_ST, ST_REGEN, ST_REST = 100.0, 2.1, 3.0     # per second; times ST_REST out of a fight
+    ROLL, ROLL_TIME, ROLL_AGAIN, ROLL_MORE = 34.0, 1.0, 4.0, 0.33
+    BREAK_FREE, GUARD, BASH, SPRINT, SNEAK = 45.0, 15.0, 6.0, 4.0, 2.0
+    CHARGE, HEAVY_BACK, WINDED = 0.75, 19.0, 10.0
 
     def __init__(self, number, spawn, specs, nav):
         self.number, self.spawn = number, tuple(spawn)
@@ -31,9 +36,12 @@ class Arena:
     def join(self, cid, pos, name='', before=None, now=0.0):
         """before: this character's record from when it last left a world."""
         p = self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
-                             'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0}
+                             'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0,
+                             'st': self.MAX_ST, 'rolled': -99.0, 'rolls': 0, 'charge': None, 'moved': -99.0,
+                             'winded': False, 'act': 0}
         if before:      # wounds, a defeat and cooldowns go along; time away counts as rest
-            p.update({k: before[k] for k in ('hp', 'hurt', 'life', 'back', 'swing', 'held', 'free')})
+            p.update({k: before[k] for k in ('hp', 'hurt', 'life', 'back', 'swing', 'held', 'free', 'st', 'rolled', 'rolls')})
+            p['st'] = min(self.MAX_ST, p['st'] + self.ST_REGEN * (now - before['left']))
             if p['back'] is None:
                 rest = now - max(before['left'], before['hurt'] + self.REGEN_DELAY)
                 p['hp'] = min(self.MAX_HP, p['hp'] + self.REGEN * max(0.0, rest))
@@ -42,26 +50,95 @@ class Arena:
         for p in self.players.values():
             if p['back'] is not None:
                 if now >= p['back']:
-                    p.update(hp=self.MAX_HP, back=None, held=0.0, pos=self.spawn, life=(p['life'] + 1) % 256)
+                    p.update(hp=self.MAX_HP, st=self.MAX_ST, winded=False, back=None, held=0.0, pos=self.spawn, life=(p['life'] + 1) % 256)
             elif now - p['hurt'] > self.REGEN_DELAY:
                 p['hp'] = min(self.MAX_HP, p['hp'] + self.REGEN * dt)
+        for cid, p in self.players.items():
+            self._breathe(cid, p, dt, now)
         alive = {i: p['pos'] for i, p in self.players.items() if p['back'] is None}
-        self.sim.stance = {i: p['stance'] for i, p in self.players.items()}
+        self.sim.stance = {i: self.showing(p) for i, p in self.players.items()}
+        self.sim.dodging = {i for i, p in self.players.items() if now < p['rolled'] + self.ROLL_TIME}
         for cid, amount, hold in self.sim.tick(dt, now, alive):
             p = self.players[cid]
             if hold and now >= p['free']:
-                p['held'], p['free'] = now + hold, now + hold + self.FREE
+                p['held'], p['free'], p['charge'] = now + hold, now + hold + self.FREE, None
             p['hp'], p['hurt'] = max(0.0, p['hp'] - amount), now
             if p['hp'] <= 0 and p['back'] is None:
                 p['back'] = now + self.DOWN
+        blocked, self.sim.blocked = self.sim.blocked, []
+        for cid in blocked:
+            self._pay(self.players[cid], self.GUARD)
 
-    def strike(self, cid, creature_id, now):
+    # -- stamina ------------------------------------------------------------------------
+
+    def _pay(self, p, cost):
+        p['st'] = max(0.0, p['st'] - cost)
+        p['winded'] = p['winded'] or p['st'] <= 0
+
+    def showing(self, p):
+        """The stance that counts: with no stamina left there is no guard and no sprint."""
+        return p['stance'] & ~(eso_creatures.BLOCK | eso_creatures.SPRINT) if p['winded'] else p['stance']
+
+    def _breathe(self, cid, p, dt, now):
+        stance, moving = self.showing(p), now - p['moved'] < 0.3
+        if p['back'] is not None:
+            return
+        if stance & eso_creatures.SPRINT and moving:
+            self._pay(p, self.SPRINT * dt)
+        elif stance & eso_creatures.CROUCH and moving:
+            self._pay(p, self.SNEAK * dt)
+        elif not p['stance'] & eso_creatures.BLOCK and now >= p['rolled'] + self.ROLL_TIME:   # holding the button is enough
+            rest = now - p['hurt'] > self.REGEN_DELAY and not self.sim.hunts(cid)
+            p['st'] = min(self.MAX_ST, p['st'] + self.ST_REGEN * dt * (self.ST_REST if rest else 1))
+            if p['st'] >= self.WINDED:
+                p['winded'] = False
+
+    def roll(self, cid, now):
+        """Dodge: for a second nothing hits, except marked areas. Returns whether there was the stamina."""
         p = self.players[cid]
-        if p['back'] is not None or now < p['swing'] or now < p['held']:
+        n = p['rolls'] if now - p['rolled'] < self.ROLL_AGAIN else 0
+        cost = self.ROLL * (1 + self.ROLL_MORE * n)
+        if p['back'] is not None or now < p['held'] or now < p['rolled'] + self.ROLL_TIME or p['st'] < cost:
+            return False
+        self._pay(p, cost)
+        p['rolled'], p['rolls'], p['charge'] = now, n + 1, None
+        return True
+
+    def break_free(self, cid, now):
+        p = self.players[cid]
+        if p['back'] is not None or now >= p['held'] or p['st'] < self.BREAK_FREE:
+            return False
+        self._pay(p, self.BREAK_FREE)
+        p['held'], p['free'] = 0.0, now + self.FREE
+        return True
+
+    def stance(self, cid, flags, now):
+        p = self.players[cid]
+        if flags & eso_creatures.CHARGE and not p['stance'] & eso_creatures.CHARGE:
+            p['charge'] = now
+        p['stance'] = flags
+
+    def strike(self, cid, creature_id, now, heavy=False):
+        """creature_id 0: a blow at the air, for others to see. A heavy attack released early counts as a light one."""
+        p = self.players[cid]
+        if (p['back'] is not None or now < p['swing'] or now < p['held']
+                or now < p['rolled'] + self.ROLL_TIME * 0.8):
             return 0
-        p['swing'] = now + self.COOLDOWN
-        self.sim.stance[cid], self.sim.now = p['stance'], now
-        return self.sim.strike(creature_id, cid, p['pos'], self.sim.rng.uniform(*self.DAMAGE))
+        stance = self.showing(p)
+        bash = stance & eso_creatures.BLOCK
+        if bash and p['st'] < self.BASH:
+            return 0
+        # the charge message and the blow travel alike, so little slack is needed
+        heavy = bool(heavy and not bash and p['charge'] is not None and now - p['charge'] >= self.CHARGE - 0.1)
+        p['swing'], p['charge'] = now + self.COOLDOWN, None
+        p['act'] = (p['act'] + 1) % 64 | (128 if bash else 64 if heavy else 0)
+        if bash:
+            self._pay(p, self.BASH)
+        self.sim.stance[cid], self.sim.now = stance, now
+        dealt = self.sim.strike(creature_id, cid, p['pos'], self.sim.rng.uniform(*self.DAMAGE), heavy)
+        if heavy and dealt:
+            p['st'] = min(self.MAX_ST, p['st'] + self.HEAVY_BACK * (eso_creatures.PUNISH if self.sim.punished else 1))
+        return dealt
 
 
 class World:
@@ -246,29 +323,44 @@ class World:
             raise WorldError('select a world first')
         return arena, self.online[session]
 
-    def strike(self, session, creature_id):
+    def strike(self, session, creature_id, heavy=False):
         with self.lock:
             arena, cid = self._in(session)
-            dealt = arena.strike(cid, creature_id, time.monotonic())
+            dealt = arena.strike(cid, creature_id, time.monotonic(), heavy)
             self._settle(arena)
             return dealt
 
     def stance(self, session, flags):
         with self.lock:
             arena, cid = self._in(session)
-            arena.players[cid]['stance'] = flags & (eso_creatures.CROUCH | eso_creatures.BLOCK | eso_creatures.DRAWN)
+            arena.stance(cid, flags & 31, time.monotonic())
+
+    def act(self, session, kind):
+        """1 = roll, 2 = break free. Returns whether it worked."""
+        with self.lock:
+            arena, cid = self._in(session)
+            if kind not in (1, 2):
+                raise WorldError('unknown action')
+            return (arena.roll if kind == 1 else arena.break_free)(cid, time.monotonic())
 
     def state(self, session):
-        """(own record, [(id, name, position, 1 down | 2 crouched | 4 blocking | 8 weapon out)], creatures) for the session's world."""
+        """(own record, [(id, name, position, flags, blows)], creatures) for the session's world.
+        flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling.
+        blows: a count that goes up with each one, plus 64 for a heavy attack or 128 for a bash."""
         with self.lock:
             arena, cid = self._in(session)
             me = dict(arena.players[cid], news=self.quests.open(cid)['news'])
-            me['flags'] = (int(time.monotonic() < me['held'])
-                           | arena.sim.noticed(cid, me['pos']) << 1)
+            now = time.monotonic()
+            me['flags'] = (int(now < me['held'])
+                           | arena.sim.noticed(cid, me['pos']) << 1
+                           | int(me['winded']) << 3)
             return (me,
-                    [(i, p['name'], p['pos'], int(p['back'] is not None) | p['stance'] << 1)
+                    [(i, p['name'], p['pos'], int(p['back'] is not None) | arena.showing(p) << 1
+                      | int(now < p['rolled'] + arena.ROLL_TIME) << 6, p['act'])
                      for i, p in sorted(arena.players.items())],
-                    [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp), c.state, c.seq, c.move,
+                    [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp),
+                      c.state | (eso_creatures.OFF_BALANCE if now < c.off and c.state != eso_creatures.DEAD else 0),
+                      c.seq, c.move,
                       (int(c.spot[0]), int(c.spot[1])) if c.state == eso_creatures.WINDUP else None)
                      for c in arena.sim.creatures.values()])
 
@@ -328,6 +420,8 @@ class World:
                     raise WorldError('move exceeds 10 units per update')
                 if time.monotonic() < me['held']:       # may still fall, but not walk
                     x, z = me['pos'][0], me['pos'][2]
+                if (x, z) != (me['pos'][0], me['pos'][2]):
+                    me['moved'] = time.monotonic()
                 me['pos'] = (x, y, z)
                 self.quests.moved(cid, arena.number, x, z)
                 return {'id': cid, 'x': x, 'y': y, 'z': z}

@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import random
 import struct
@@ -140,6 +141,31 @@ class SimTest(unittest.TestCase):
             sim.strike(1, 7, (215, 50, 200), 20)
             self.assertEqual(sim.creatures[1].state, ec.STUN if can else ec.WINDUP)
 
+    def test_off_balance_comes_once_then_not_for_a_while(self):
+        sim, _, _ = self.fight({'shape': 'bite', 'windup': 5, 'interrupt': True}, (215, 50, 200), 1, ec.BLOCK)
+        c, t0 = sim.creatures[1], sim.now
+        c.hp = c.max_hp = 1000
+        sim.strike(1, 7, (215, 50, 200), 20)
+        self.assertEqual(c.off, t0 + ec.OPEN)
+        sim.stance = {}
+        self.assertEqual(sim.strike(1, 7, (215, 50, 200), 20), 20)          # a light attack gains nothing
+        self.assertEqual(sim.strike(1, 7, (215, 50, 200), 20, True), 68)    # 20 x 2 x 1.7
+        self.assertTrue(sim.punished)
+        self.assertEqual(c.state, ec.STUN)
+        self.assertEqual(sim.strike(1, 7, (215, 50, 200), 20, True), 40)    # the opening is used up
+        self.assertFalse(sim._topple(c, t0 + ec.OPEN + ec.STEADY - 1))
+        self.assertTrue(sim._topple(c, t0 + ec.OPEN + ec.STEADY + 1))
+
+    def test_a_roll_avoids_bites_but_not_marked_areas(self):
+        for shape, safe in (('bite', True), ('circle', False), ('cone', False)):
+            sim = ec.Sim([WOLF], rng=random.Random(1))
+            m, hits = ec.Move({'shape': shape, 'size': 4, 'power': 2}), []
+            sim.dodging = {7}
+            c = sim.creatures[1]
+            c.target, c.yaw = 7, math.pi / 2
+            sim._land(c, m, {7: (215, 50, 200)}, hits)
+            self.assertEqual(hits, [] if safe else [(7, 20.0, 0)], shape)
+
     def test_leap_lands_where_the_player_stood(self):
         sim, _, hits = self.fight({'shape': 'leap', 'size': 2.5, 'min': 5, 'max': 12, 'windup': 1},
                                   lambda now: (290, 50, 200 + now * 60), 1.2)
@@ -230,6 +256,93 @@ class PlayerTest(unittest.TestCase):
         self.assertGreater(a.strike(7, 1, 10.0), 0)
         self.assertEqual(a.strike(7, 1, 10.2), 0)
         self.assertGreater(a.strike(7, 1, 10.6), 0)
+
+
+class StaminaTest(unittest.TestCase):
+    def arena(self, **kw):
+        a = eso_world.Arena(1, (0, 50, 0), [dict(WOLF, health=5000, **kw)], None)
+        a.join(7, (205, 50, 200))
+        a.sim.tick = lambda *_: []
+        return a, a.players[7]
+
+    def test_rolls_get_dearer_and_run_out(self):
+        a, p = self.arena()
+        self.assertTrue(a.roll(7, 10.0))
+        self.assertAlmostEqual(p['st'], 66)
+        self.assertFalse(a.roll(7, 10.5))               # still rolling
+        a.tick(0.0, 10.5)
+        self.assertEqual(a.sim.dodging, {7})
+        self.assertEqual(a.strike(7, 1, 10.5), 0)
+        self.assertTrue(a.roll(7, 11.1))
+        self.assertAlmostEqual(p['st'], 66 - 34 * 1.33)
+        self.assertFalse(a.roll(7, 12.2))               # 20.8 left
+        a.tick(0.0, 12.2)
+        self.assertEqual(a.sim.dodging, set())
+        p['st'] = 100
+        self.assertTrue(a.roll(7, 30.0))
+        self.assertAlmostEqual(p['st'], 66)             # the price is back to normal
+
+    def test_guard_costs_per_hit_and_breaks(self):
+        a, p = self.arena()
+        a.stance(7, ec.BLOCK, 0)
+        hits = 0
+        while a.showing(p) & ec.BLOCK:
+            a.sim.blocked = [7]
+            a.tick(0.1, 1.0 + hits)
+            hits += 1
+        self.assertEqual(hits, 7)
+        a.tick(5.0, 20.0)
+        self.assertEqual(p['st'], 0)                    # nothing comes back while the button is held
+        a.stance(7, 0, 20)
+        a.tick(5.0, 25.0)
+        self.assertGreater(p['st'], 10)
+        self.assertFalse(p['winded'])
+
+    def test_sprinting_and_sneaking_cost_only_when_moving(self):
+        for flag, cost in ((ec.SPRINT, 4.0), (ec.CROUCH, 2.0)):
+            a, p = self.arena()
+            a.stance(7, flag, 0)
+            a.tick(1.0, 10.0)
+            self.assertEqual(p['st'], 100)
+            p['moved'] = 10.9
+            a.tick(1.0, 11.0)
+            self.assertAlmostEqual(p['st'], 100 - cost)
+
+    def test_heavy_attack_needs_its_charge_and_gives_stamina_back(self):
+        a, p = self.arena()
+        a.DAMAGE, p['st'] = (20, 20), 50
+        a.stance(7, ec.CHARGE, 10.0)
+        self.assertEqual(a.strike(7, 1, 10.3, True), 20)        # too early: a light one
+        self.assertEqual(p['st'], 50)
+        a.stance(7, 0, 10.4)
+        a.stance(7, ec.CHARGE, 11.0)
+        self.assertEqual(a.strike(7, 1, 11.8, True), 40)
+        self.assertEqual(p['st'], 69)
+        self.assertEqual(p['act'], 2 | 64)
+        self.assertEqual(a.strike(7, 1, 12.6, True), 20)        # no charge message, no heavy attack
+
+    def test_bash_and_break_free_need_stamina(self):
+        a, p = self.arena()
+        a.stance(7, ec.BLOCK, 0)
+        self.assertGreater(a.strike(7, 1, 1.0), 0)
+        self.assertEqual(p['st'], 94)
+        p['st'] = 5
+        self.assertEqual(a.strike(7, 1, 2.0), 0)
+        p['held'], p['st'] = 5.0, 60
+        self.assertFalse(a.roll(7, 4.0))
+        self.assertTrue(a.break_free(7, 4.0))
+        self.assertEqual((p['held'], p['st'], p['free']), (0.0, 15, 11.0))
+        self.assertFalse(a.break_free(7, 4.1))
+
+    def test_recovery_is_faster_out_of_a_fight(self):
+        a, p = self.arena()
+        p['st'] = 0
+        a.sim.creatures[1].target = 7
+        a.tick(1.0, 50.0)
+        self.assertAlmostEqual(p['st'], 2.1)
+        a.sim.creatures[1].target = 0
+        a.tick(1.0, 51.0)
+        self.assertAlmostEqual(p['st'], 2.1 + 6.3)
 
 
 class CombatRecordTest(unittest.TestCase):
@@ -349,14 +462,12 @@ class SharedFightE2E(unittest.TestCase):
         r = eso_protocol.ByteReader(c.request(region.LOCAL_STATE).payload)
         assert r.u8() == 1
         hp, life = r.u16(), r.u8()
-        r.u8()
-        r.u8()
-        r.pos += 12
+        r.pos += 3 + 12
         names = []
         for _ in range(r.u16()):
             r.u64()
             names.append(eso_transport.read_str(r))
-            r.pos += 13
+            r.pos += 14
         n = r.u16()
         rows = [struct.unpack('>HiiihHBBB', r.remaining()[i * 21:i * 21 + 21]) for i in range(n)]
         return hp, life, names, rows
@@ -365,14 +476,14 @@ class SharedFightE2E(unittest.TestCase):
         a, _ = self.join('Aila')
         b, _ = self.join('Borin')
         self.assertEqual(sorted(self.state(b)[2]), ['Aila', 'Borin'])
-        reply = a.request(region.LOCAL_STRIKE, struct.pack('>H', 1)).payload
+        reply = a.request(region.LOCAL_STRIKE, struct.pack('>HB', 1, 0)).payload
         dealt = struct.unpack('>BH', reply)[1]
         self.assertGreater(dealt, 0)
         self.assertEqual(self.state(b)[3][0][5], 60 - dealt)
         end = time.time() + 8
         while time.time() < end and self.state(b)[3][0][6] != ec.DEAD:
             for c in (a, b):
-                c.request(region.LOCAL_STRIKE, struct.pack('>H', 1))
+                c.request(region.LOCAL_STRIKE, struct.pack('>HB', 1, 0))
             time.sleep(0.1)
         self.assertEqual(self.state(a)[3][0][5:7], (0, ec.DEAD))
         self.assertEqual(self.state(b)[3][0][5:7], (0, ec.DEAD))

@@ -182,7 +182,7 @@ class QuestE2E(unittest.TestCase):
             with world.lock:
                 target = next((k.id for k in world.arenas[5].sim.creatures.values() if k.hp > 0), 1)
             for c in clients:
-                c.request(region.LOCAL_STRIKE, struct.pack('>H', target))
+                c.request(region.LOCAL_STRIKE, struct.pack('>HB', target, 0))
             time.sleep(0.1)
         self.assertEqual([world.quests.open(i)['quests']['q'][0] for i in ids], [2, 2])
         self.assertEqual(self.talk(a, 'Trader'), (1, 'Ha.'))

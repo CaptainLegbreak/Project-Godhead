@@ -10,8 +10,9 @@ Special moves have a warning phase (WINDUP) with a shape:
   cone    hits everyone in front, up to `size`, in the direction it faced when it began
   leap    lands where the target stood when it began; hits within `size` of that point
   shot    hits the target if nothing blocks the line
-A `block` move leaves the creature reeling (STUN) when blocked. An `interrupt` move is
-stopped by a bash: a strike made while blocking.
+A `block` move leaves the creature reeling (STUN) and Off Balance when blocked. An
+`interrupt` move is stopped by a bash, a strike made while blocking, with the same reward.
+A full heavy attack on a creature that is Off Balance knocks it down.
 """
 import heapq
 import json
@@ -21,13 +22,16 @@ import random
 import struct
 
 IDLE, WALK, CHASE, ATTACK, STAGGER, DEAD, WINDUP, STUN, RETURN = range(9)
-CROUCH, BLOCK, DRAWN = 1, 2, 4      # player stance flags; DRAWN only shows
+CROUCH, BLOCK, DRAWN, SPRINT, CHARGE = 1, 2, 4, 8, 16      # player stance flags; DRAWN only shows
+OFF_BALANCE = 16          # added to the state number sent to clients
 CELL = 10                 # one walk-grid cell = 1 m
 AGGRO, LEASH, GIVE_UP = 120, 450, 300
 SNEAK_FRONT, SNEAK_SIDE, SNEAK_BEHIND = 100, 50, 0   # how near a crouched player is noticed
 CALL = 100                # kin this close join a fight
 RUN, STROLL = 67, 14      # units per second
-REEL, CALM = 2.0, 4.0     # seconds off balance; seconds it ignores players after giving up
+REEL, CALM = 2.0, 4.0     # seconds stunned; seconds it ignores players after giving up
+OPEN, STEADY = 7.0, 15.0  # seconds Off Balance, then seconds it cannot be again
+HEAVY, PUNISH = 2.0, 1.7  # a full heavy attack; the same on an Off Balance creature, on top
 RESPAWN = 20.0
 
 
@@ -128,6 +132,7 @@ class Creature:
         self.leg, self.goal = 0, self.home
         self.moves = [Move(m) for m in spec.get('moves', [])]
         self.ready = [0.0] * len(self.moves)
+        self.off, self.steady = 0.0, 0.0    # Off Balance until; cannot be again until
         self.move, self.spot, self.calm = 0, (self.x, self.z), 0.0   # move: 0 = plain attack
 
 
@@ -152,6 +157,8 @@ class Sim:
         self.rng = rng or random.Random()
         self.stance, self.now = {}, 0.0     # {player id: flags}, set by the caller
         self.levels = {}                    # {player id: {skill: level}}, set by the caller
+        self.dodging = set()                # players in the middle of a roll, set by the caller
+        self.blocked = []                   # players who stopped a hit, once per hit, for the caller to take
         self.uses, self.fallen = [], []     # (player, skill, amount) and (kin, players who hit it), for the caller to take
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
         for c in self.creatures.values():
@@ -212,6 +219,9 @@ class Sim:
         off = abs((math.atan2(p[0] - c.x, p[2] - c.z) - c.yaw + math.pi) % math.tau - math.pi)
         return SNEAK_FRONT if off < math.pi / 4 else SNEAK_SIDE if off < math.pi * 0.65 else SNEAK_BEHIND
 
+    def hunts(self, pid):
+        return any(c.target == pid and c.state not in (DEAD, RETURN) for c in self.creatures.values())
+
     def noticed(self, pid, p):
         """0 unseen, 1 close to being seen, 2 hunted."""
         best = 0
@@ -241,12 +251,24 @@ class Sim:
 
     # -- fighting -----------------------------------------------------------------------
 
-    def _hurt(self, c, pid, power, hold, block, hits):
+    def _topple(self, c, now):
+        """Stunned and Off Balance, unless it was a short while ago. True if it worked."""
+        if now < c.steady:
+            self._enter(c, STAGGER, 0.35)
+            return False
+        c.off, c.steady = now + OPEN, now + OPEN + STEADY
+        self._enter(c, STUN, REEL)
+        return True
+
+    def _hurt(self, c, pid, power, hold, block, hits, marked=False):
+        if pid in self.dodging and not marked:      # a marked area has to be left; the roll itself does not help
+            return False
         guard = self.stance.get(pid, 0) & BLOCK
         # blocking stops half, and up to three quarters at level 100
         taken = 0.5 - 0.0025 * self.levels.get(pid, {}).get('Blocking', 0) if guard else 1
         if guard:
             self.uses.append((pid, 'Blocking', c.damage * power))
+            self.blocked.append(pid)
         hits.append((pid, c.damage * power * taken, 0 if guard else hold))
         return bool(guard and block)
 
@@ -266,8 +288,11 @@ class Sim:
             if (d < (m.far + 30 if m.shape == 'shot' else m.size)
                     and (m.shape != 'cone' or off < 0.6 or d < 8)
                     and (m.shape != 'shot' or self.nav.clear(c.x, c.z, p[0], p[2]))):
-                blocked |= self._hurt(c, pid, m.power, m.hold, m.block, hits)
-        self._enter(c, STUN if blocked else CHASE, REEL if blocked else 0)
+                blocked |= self._hurt(c, pid, m.power, m.hold, m.block, hits, m.shape in ('circle', 'cone', 'leap'))
+        if blocked:
+            self._topple(c, self.now)
+        else:
+            self._enter(c, CHASE)
 
     def _special(self, c, t, now):
         """Begin a special move if one fits. Kin take turns: one warning per target at a time."""
@@ -333,7 +358,7 @@ class Sim:
             if c.state == DEAD:
                 if c.timer <= 0:
                     c.hp, (c.x, c.y, c.z) = c.max_hp, c.home
-                    c.target, c.leg = 0, 0
+                    c.target, c.leg, c.off, c.steady = 0, 0, 0.0, 0.0
                     c.by.clear()
                     self._enter(c, IDLE, 3)
                 continue
@@ -390,8 +415,10 @@ class Sim:
                 self._stroll(c)
         return hits
 
-    def strike(self, creature_id, player_id, pos, damage):
-        """A player's hit. Returns the damage dealt, 0 if it did not land."""
+    def strike(self, creature_id, player_id, pos, damage, heavy=False):
+        """A player's hit. Returns the damage dealt, 0 if it did not land. self.punished tells whether
+        it was a heavy attack on a creature that was Off Balance."""
+        self.punished = False
         c = self.creatures.get(creature_id)
         if (c is None or not c.hostile or c.state in (DEAD, RETURN)
                 or self.gap(c, pos[0], pos[2]) > c.reach + 18 or abs(pos[1] - c.y) > 40):
@@ -401,8 +428,10 @@ class Sim:
         bash = stance & BLOCK
         skill = self.levels.get(player_id, {})
         damage *= 1 + 0.01 * skill.get('Weapons', 0)        # twice as hard at level 100
-        damage *= (0.25 if bash else 2 + 0.02 * skill.get('Stealth', 0) if ambush
-                   else 1.5 if c.state == STUN else 1)
+        damage *= 0.25 if bash else 2 + 0.02 * skill.get('Stealth', 0) if ambush else 1
+        if heavy and not bash:
+            self.punished = self.now < c.off
+            damage *= HEAVY * (PUNISH if self.punished else 1)
         dealt = min(c.hp, max(1, int(damage)))
         c.hp -= dealt
         c.by.add(player_id)
@@ -414,7 +443,10 @@ class Sim:
         if c.hp <= 0:
             self.fallen.append((c.kin, set(c.by)))
             self._enter(c, DEAD, RESPAWN)
-        elif ambush or (bash and c.state == WINDUP and c.moves[c.move - 1].interrupt):
+        elif bash and c.state == WINDUP and c.moves[c.move - 1].interrupt:
+            self._topple(c, self.now)
+        elif ambush or self.punished:
+            c.off = 0.0 if self.punished else c.off     # the opening is used up
             self._enter(c, STUN, REEL)
         elif c.state == CHASE:
             self._enter(c, STAGGER, 0.35)
