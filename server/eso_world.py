@@ -256,10 +256,10 @@ class World:
     def stance(self, session, flags):
         with self.lock:
             arena, cid = self._in(session)
-            arena.players[cid]['stance'] = flags & (eso_creatures.CROUCH | eso_creatures.BLOCK)
+            arena.players[cid]['stance'] = flags & (eso_creatures.CROUCH | eso_creatures.BLOCK | eso_creatures.DRAWN)
 
     def state(self, session):
-        """(own record, [(id, name, position, 1 down | 2 crouched | 4 blocking)], creatures) for the session's world."""
+        """(own record, [(id, name, position, 1 down | 2 crouched | 4 blocking | 8 weapon out)], creatures) for the session's world."""
         with self.lock:
             arena, cid = self._in(session)
             me = dict(arena.players[cid], news=self.quests.open(cid)['news'])

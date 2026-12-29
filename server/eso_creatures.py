@@ -21,7 +21,7 @@ import random
 import struct
 
 IDLE, WALK, CHASE, ATTACK, STAGGER, DEAD, WINDUP, STUN, RETURN = range(9)
-CROUCH, BLOCK = 1, 2      # player stance flags
+CROUCH, BLOCK, DRAWN = 1, 2, 4      # player stance flags; DRAWN only shows
 CELL = 10                 # one walk-grid cell = 1 m
 AGGRO, LEASH, GIVE_UP = 120, 450, 300
 SNEAK_FRONT, SNEAK_SIDE, SNEAK_BEHIND = 100, 50, 0   # how near a crouched player is noticed

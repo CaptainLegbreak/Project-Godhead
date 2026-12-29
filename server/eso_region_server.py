@@ -32,7 +32,7 @@ LOCAL_SNAPSHOT = 0x7002
 LOCAL_WORLD = 0x7003        # choose a numbered world, get the creature list
 LOCAL_STATE = 0x7004        # own health, other players, creature states
 LOCAL_STRIKE = 0x7005       # hit one creature
-LOCAL_STANCE = 0x7006       # 1 = crouched, 2 = blocking
+LOCAL_STANCE = 0x7006       # 1 = crouched, 2 = blocking, 4 = weapon out
 LOCAL_TALK = 0x7007         # speak to somebody near, or agree to what they said
 LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
 

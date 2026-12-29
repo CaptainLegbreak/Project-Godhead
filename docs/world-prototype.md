@@ -57,9 +57,9 @@ positions are signed 32-bit, 0.1 m.
 | Opcode | Request | Reply after the leading ok byte |
 |---|---|---|
 | `0x7003` | `u32` world number | position, then `u16` count of (`u16` id, type, name, `u8` hostile, `u16` health) |
-| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, then 0-2 for unseen / nearly seen / hunted), `u8` news counter (ask for the journal when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
+| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, then 0-2 for unseen / nearly seen / hunted), `u8` news counter (ask for the journal when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
 | `0x7005` | `u16` creature id | `u16` damage dealt, 0 for a miss |
-| `0x7006` | `u8` stance: 1 crouched, 2 blocking | `u8` 1 |
+| `0x7006` | `u8` stance: 1 crouched, 2 blocking, 4 weapon out | `u8` 1 |
 | `0x7007` | `u8` 1 to agree with what was just offered, else 0; `str` name of somebody within 8 m | `str` words (empty: nothing special), `str` reply the player may give |
 | `0x7008` | empty | `u32` gold; skills (`str`, `u16` level, `u8` percent); quests (`str` name, `str` step, `u16` count, `u16` needed, `u8` done, spots as `i32` x, z); names worth talking to; news since the last look |
 
