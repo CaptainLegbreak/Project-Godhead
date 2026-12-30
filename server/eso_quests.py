@@ -167,8 +167,10 @@ class Quests:
             if not done and q['world'] == world and q['stages'][stage]['kind'] == kind:
                 yield q, q['stages'][stage], count
 
-    def moved(self, cid, world, x, z):
+    def moved(self, cid, world, x, y, z):
         for q, s, _ in self._active(cid, world, 'visit'):
+            if 'y' in s and abs(y / 10 - s['y']) > 8:       # above or below it
+                continue
             if math.hypot(x / 10 - s['at'][0], z / 10 - s['at'][1]) < s.get('radius', 10):
                 self._advance(cid, q)
 

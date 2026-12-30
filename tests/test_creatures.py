@@ -64,6 +64,14 @@ class SimTest(unittest.TestCase):
         self.run_sim(sim, near, ec.RESPAWN + 1)
         self.assertEqual((c.state, c.y < 0), (ec.DEAD, True))      # and does not come back by itself
 
+    def test_a_cave_has_a_floor_of_its_own(self):
+        top, below = grid({(x, z) for x in range(40) for z in range(40)}), ec.Nav({(x, z): -900 for x in range(40) for z in range(40)})
+        sim = ec.Sim([WOLF, dict(WOLF, pos=[20, -90, 20])], top, random.Random(1), below)
+        self.assertEqual([c.y for c in sim.creatures.values()], [50, -900])
+        for i in range(100):
+            sim.tick(0.1, i / 10, {7: (260, 50, 200)})      # somebody above does not wake the one below
+        self.assertEqual([c.target for c in sim.creatures.values()], [7, 0])
+
     def test_path_goes_around_a_wall(self):
         wall = {(24, z) for z in range(10, 30)}
         nav = grid({(x, z) for x in range(15, 35) for z in range(8, 33)} - wall)
@@ -389,6 +397,24 @@ class CombatRecordTest(unittest.TestCase):
         self.wound()
         self.assertEqual(self.w.select('s', 5)[0], (5, 0, 0))
         self.assertEqual(self.me()['hp'], 31)
+
+    def test_a_door_leads_down_and_back_and_nothing_follows(self):
+        arena = self.w.inside['s']
+        arena.doors[9] = [{'pos': [1, 0, 0]}, {'pos': [50, -90, 7]}]
+        arena.sim.creatures[1] = wolf = ec.Creature(1, WOLF)
+        wolf.nav, wolf.target, wolf.state = arena.sim.nav, self.cid, ec.CHASE
+        with self.assertRaises(eso_world.WorldError):
+            self.w.deed('s', 'door', 8, '', '')
+        life = self.me()['life']
+        self.w.deed('s', 'door', 9, '', '')
+        self.assertEqual((self.me()['pos'], self.me()['life']), ((500, -900, 70), life + 1))
+        self.assertEqual(wolf.target, 0)
+        self.w.deed('s', 'door', 9, '', '')
+        self.assertEqual(self.me()['pos'], (10, 0, 0))
+        for z in range(10, 61, 10):
+            self.w.move('s', 10, 0, z)
+        with self.assertRaises(eso_world.WorldError):       # too far away now
+            self.w.deed('s', 'door', 9, '', '')
 
     def test_wounds_follow_to_another_world_and_through_a_reconnect(self):
         self.wound()

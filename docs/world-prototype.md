@@ -141,3 +141,10 @@ reaches a certain step. A quest can also be read off a fallen enemy.
 Skills grow by use, up to level 100: Weapons (damage dealt), Blocking (damage met with a raised guard) and
 Stealth (blows from hiding). At 100 they double damage, stop three quarters instead of half, and double the
 bonus from hiding. Skill use is written every few seconds, so a crash can lose that much.
+
+## Doors and places below ground
+
+`doors.json` in a world's data folder lists doors as `{id, ends: [{pos, yaw, to, in}]}`. The deed `door` with a door's number moves a
+player who stands at one end to the other. The life counter in the state goes up, so the client jumps instead of walking there, and
+whatever hunted the player gives up. Rooms and caves lie deep under the same land, so `nav_below.bin` is a second walk grid: a creature
+uses it when its home is on that floor. Quest places may carry a height (`y`), so one is not reached from the land above it.

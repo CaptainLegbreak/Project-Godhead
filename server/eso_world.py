@@ -17,6 +17,7 @@ import eso_quests
 
 
 TOUCH_REACH = 40      # 0.1 m
+DOOR_REACH = 45           # units; the client asks from nearer
 
 
 class WorldError(ValueError):
@@ -34,9 +35,10 @@ class Arena:
     BREAK_FREE, GUARD, BASH, SPRINT, SNEAK = 45.0, 15.0, 6.0, 4.0, 2.0
     CHARGE, HEAVY_BACK, WINDED = 0.75, 19.0, 10.0
 
-    def __init__(self, number, spawn, specs, nav, chests=None):
+    def __init__(self, number, spawn, specs, nav, chests=None, below=None, doors=()):
         self.number, self.spawn = number, tuple(spawn)
-        self.sim = eso_creatures.Sim(specs, nav)
+        self.sim = eso_creatures.Sim(specs, nav, below=below)
+        self.doors = {d['id']: d['ends'] for d in doors}
         self.players = {}
         self.chests = chests or eso_items.Chests([], 0, [])
         self.spoils = {}      # (player, creature) -> [gold, {item: count}] waiting on a body
@@ -226,7 +228,7 @@ class World:
 
     def _arena(self, number):
         if number not in self.arenas:
-            spawn, nav = self.spawn, None
+            spawn, nav, below, doors = self.spawn, None, None, []
             if self.data_dir:
                 base = os.path.join(self.data_dir, str(number))
                 try:
@@ -235,11 +237,15 @@ class World:
                 except FileNotFoundError:
                     pass
                 nav = eso_creatures.Nav.load(os.path.join(base, 'nav.bin'))
+                below = eso_creatures.Nav.load(os.path.join(base, 'nav_below.bin'))
+                if os.path.exists(os.path.join(base, 'doors.json')):
+                    with open(os.path.join(base, 'doors.json'), encoding='utf-8') as f:
+                        doors = json.load(f)
             specs = (eso_creatures.load_specs(os.path.join(self.content_dir, f'{number}.json'))
                      if self.content_dir else [])
             place = self._content(number)
             chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'])
-            self.arenas[number] = Arena(number, spawn, specs, nav, chests)
+            self.arenas[number] = Arena(number, spawn, specs, nav, chests, below, doors)
             self.people[number] = self._people(place)
             self.traders[number] = {n['name']: self.items['wares'][n['role']] for n in place.get('npcs', [])
                                     if n.get('role') in self.items['wares']}
@@ -327,7 +333,7 @@ class World:
                 raise WorldError('you are down')
             act = {'loot': self._loot, 'pick': self._pick, 'opened': self._opened, 'broke': self._broke,
                    'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
-                   'buy': self._buy, 'touch': self._touch}.get(verb)
+                   'buy': self._buy, 'touch': self._touch, 'door': self._door}.get(verb)
             if act is None:
                 raise WorldError('unknown deed')
             if item and item not in self.items['items']:
@@ -361,6 +367,17 @@ class World:
         if now < me['held'] or not self.quests.touch(cid, arena.number, who, number, near):
             raise WorldError('nothing to do here')
         return '', number, 0, 0
+
+    def _door(self, arena, cid, me, now, number, *_):
+        """Step through: both ends of a door are places in the same world."""
+        for here, there in (e := arena.doors.get(number, ())) and (e, e[::-1]):
+            if eso_items.apart(me['pos'], [v * 10 for v in here['pos']]) < DOOR_REACH and now >= me['held']:
+                arena.chests.release(cid)
+                arena.sim.lose(cid)
+                me.update(pos=tuple(round(v * 10) for v in there['pos']), life=(me['life'] + 1) % 256, charge=None)
+                self.quests.moved(cid, arena.number, *me['pos'])
+                return '', number, 0, 0
+        raise WorldError('no door here')
 
     def _force_chance(self, cid, lock):
         return min(100, lock['force'] + int(0.7 * self.quests.levels(cid)['Lockpicking'])) if lock['force'] else 0
@@ -609,7 +626,7 @@ class World:
                 if (x, z) != (me['pos'][0], me['pos'][2]):
                     me['moved'] = time.monotonic()
                 me['pos'] = (x, y, z)
-                self.quests.moved(cid, arena.number, x, z)
+                self.quests.moved(cid, arena.number, x, y, z)
                 return {'id': cid, 'x': x, 'y': y, 'z': z}
             old = self.position(cid)
             if eso_items.apart((x, y, z), (old['x'], old['y'], old['z'])) > 10:

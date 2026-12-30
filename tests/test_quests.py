@@ -48,7 +48,7 @@ class BookTest(unittest.TestCase):
 
     def to_the_choice(self):
         self.q.talk(self.cid, 5, 'Farmer', True)
-        self.q.moved(self.cid, 5, 300, 200)
+        self.q.moved(self.cid, 5, 300, 0, 200)
         self.q.killed(self.cid, 5, 'wolf')
         self.q.killed(self.cid, 5, 'wolf')
 
@@ -59,9 +59,9 @@ class BookTest(unittest.TestCase):
         self.restart()
         self.assertEqual(self.q.talk(self.cid, 5, 'Farmer', True), ('Well?', ''))
         self.q.killed(self.cid, 5, 'wolf')                      # too early to count
-        self.q.moved(self.cid, 6, 300, 200)                     # wrong world
+        self.q.moved(self.cid, 6, 300, 0, 200)                     # wrong world
         self.assertEqual(self.q.open(self.cid)['quests']['q'], [0, 0, 0])
-        self.q.moved(self.cid, 5, 300, 200)
+        self.q.moved(self.cid, 5, 300, 0, 200)
         self.q.killed(self.cid, 5, 'bear')
         self.q.killed(self.cid, 5, 'wolf')
         self.restart()

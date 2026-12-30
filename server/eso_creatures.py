@@ -122,6 +122,7 @@ class Creature:
         self.yaw, self.state, self.timer = 0.0, IDLE, 0.0
         self.target, self.seq, self.hit_done = 0, 0, True
         self.path, self.repath = [], 0.0
+        self.nav = None         # the walk grid it is on, chosen by the Sim
         self.by = set()         # players who hit it in this fight
         self.called = spec.get('called')    # {quest, stage}: comes only for a player at that point of a quest
         self.kin = str(spec.get('kin', self.type))
@@ -154,7 +155,8 @@ class Sim:
     """All creatures of one world. tick() is pure state: no sockets, no clock."""
     SWING = 1.4
 
-    def __init__(self, specs, nav=None, rng=None):
+    def __init__(self, specs, nav=None, rng=None, below=None):
+        """below: the walk grid of the rooms and caves under the ground."""
         self.nav = nav or Nav()
         self.rng = rng or random.Random()
         self.stance, self.now = {}, 0.0     # {player id: flags}, set by the caller
@@ -167,10 +169,12 @@ class Sim:
             if c.called:
                 self._hide(c)
         for c in self.creatures.values():
-            cell = self.nav.cell(c.x, c.z, 8)
-            if self.nav.cells and cell:
+            low = below.cell(c.x, c.z, 8) if below and below.cells else None
+            c.nav = below if low and abs(below.cells[low] - c.y) < 40 else self.nav
+            cell = c.nav.cell(c.x, c.z, 8)
+            if c.nav.cells and cell:
                 c.x, c.z = cell[0] * CELL + CELL / 2, cell[1] * CELL + CELL / 2
-                c.y = self.nav.height(c.x, c.z, c.y)
+                c.y = c.nav.height(c.x, c.z, c.y)
                 c.home = (c.x, c.y, c.z)
             c.timer = self.rng.uniform(1, 6)
 
@@ -190,16 +194,16 @@ class Sim:
     def _travel(self, c, x, z, speed, dt, now):
         """Follow a path towards x,z. Returns False when no way exists."""
         if now >= c.repath or not c.path:
-            a, b = self.nav.cell(c.x, c.z), self.nav.cell(x, z)
+            a, b = c.nav.cell(c.x, c.z), c.nav.cell(x, z)
             if a is None or b is None:
                 return False
-            c.path = [] if a == b else self.nav.path(a, b)
+            c.path = [] if a == b else c.nav.path(a, b)
             c.repath = now + 0.6
             if a != b and not c.path:
                 return False
         left = speed * dt
         while left > 0:
-            if c.path and self.nav.cells:
+            if c.path and c.nav.cells:
                 tx, tz = c.path[0][0] * CELL + CELL / 2, c.path[0][1] * CELL + CELL / 2
             else:
                 tx, tz = x, z
@@ -210,12 +214,18 @@ class Sim:
                 c.z += (tz - c.z) / d * left
                 break
             c.x, c.z, left = tx, tz, left - d
-            if c.path and self.nav.cells:
+            if c.path and c.nav.cells:
                 c.path.pop(0)
             else:
                 break
-        c.y = self.nav.height(c.x, c.z, c.y)
+        c.y = c.nav.height(c.x, c.z, c.y)
         return True
+
+    def lose(self, pid):
+        """The player went through a door: nobody follows."""
+        for c in self.creatures.values():
+            if c.target == pid and c.state != DEAD:
+                self._give_up(c)
 
     def _rise(self, c):
         c.hp, (c.x, c.y, c.z) = c.max_hp, c.home
@@ -266,7 +276,7 @@ class Sim:
         """Start hunting, and call kin that are near."""
         for o in self.creatures.values():
             if (o is c or (o.hostile and c.hostile and o.kin == c.kin and o.state in (IDLE, WALK)
-                           and self.gap(o, c.x, c.z) < CALL and self.now >= o.calm)) and not o.target:
+                           and self.gap(o, c.x, c.z) < CALL and abs(o.y - c.y) < 60 and self.now >= o.calm)) and not o.target:
                 o.target = pid
                 o.ready = [self.now + self.rng.uniform(1.5, 4) for _ in o.moves]
                 self._enter(o, CHASE)
@@ -303,10 +313,10 @@ class Sim:
     def _land(self, c, m, players, hits):
         """The end of a warning phase: who is still there?"""
         if m.shape == 'leap':
-            cell = self.nav.cell(*c.spot)
+            cell = c.nav.cell(*c.spot)
             if cell:
                 c.x, c.z = c.spot
-                c.y = self.nav.height(c.x, c.z, c.y)
+                c.y = c.nav.height(c.x, c.z, c.y)
         blocked = False
         for pid, p in players.items():
             d = self.gap(c, p[0], p[2])
@@ -315,7 +325,7 @@ class Sim:
             off = self.aside(c, p)
             if (d < (m.far + 30 if m.shape == 'shot' else m.size)
                     and (m.shape != 'cone' or off < 0.6 or d < 8)
-                    and (m.shape != 'shot' or self.nav.clear(c.x, c.z, p[0], p[2]))):
+                    and (m.shape != 'shot' or c.nav.clear(c.x, c.z, p[0], p[2]))):
                 blocked |= self._hurt(c, pid, m.power, m.hold, m.block, hits, m.shape in ('circle', 'cone', 'leap'))
         if blocked:
             self._topple(c, self.now)
@@ -330,7 +340,7 @@ class Sim:
             return False
         for i, m in enumerate(c.moves):
             if now >= c.ready[i] and m.near <= d <= m.far and (
-                    m.shape not in ('leap', 'shot') or self.nav.clear(c.x, c.z, t[0], t[2])):
+                    m.shape not in ('leap', 'shot') or c.nav.clear(c.x, c.z, t[0], t[2])):
                 self._face(c, t[0], t[2])
                 c.ready[i] = now + m.every * self.rng.uniform(0.8, 1.3)
                 c.move, c.spot, c.seq = i + 1, (t[0], t[2]), (c.seq + 1) % 256
@@ -347,7 +357,7 @@ class Sim:
             return t[0], t[2]
         a = math.atan2(pack[0].x - t[0], pack[0].z - t[2]) + (k + 1) // 2 * (1.3 if k % 2 else -1.3)
         x, z = t[0] + math.sin(a) * c.reach * 0.8, t[2] + math.cos(a) * c.reach * 0.8
-        return (x, z) if self.nav.clear(t[0], t[2], x, z) and self.nav.cell(x, z, 0) else (t[0], t[2])
+        return (x, z) if c.nav.clear(t[0], t[2], x, z) and c.nav.cell(x, z, 0) else (t[0], t[2])
 
     def _hunt(self, c, t, dt, now):
         if (t is None or self.gap(c, t[0], t[2]) > GIVE_UP
@@ -360,7 +370,7 @@ class Sim:
             self._face(c, t[0], t[2])
             self._enter(c, ATTACK, self.SWING)
             c.move, c.hit_done, c.seq = 0, False, (c.seq + 1) % 256
-        elif d < c.stand_off and self.nav.clear(c.x, c.z, t[0], t[2]):
+        elif d < c.stand_off and c.nav.clear(c.x, c.z, t[0], t[2]):
             self._face(c, t[0], t[2])
         elif (not self._travel(c, *self._beside(c, t), c.run, dt, now)
               and not self._travel(c, t[0], t[2], c.run, dt, now)):
