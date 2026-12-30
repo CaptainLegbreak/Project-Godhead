@@ -53,7 +53,7 @@ class Arena:
                              'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0,
                              'st': self.MAX_ST, 'rolled': -99.0, 'rolls': 0, 'charge': None, 'moved': -99.0,
                              'winded': False, 'act': 0, 'potion': -99.0,
-                             'body': {'hp': self.MAX_HP, 'st': self.MAX_ST, 'force': 1.0, 'guard': 0.0, 'arms': (0, 0)}}
+                             'body': {'hp': self.MAX_HP, 'st': self.MAX_ST, 'force': 1.0, 'guard': 0.0, 'looks': (0,) * len(eso_growth.SEEN)}}
         if body:
             p.update(body=body, hp=body['hp'], st=body['st'])
         if before:      # wounds, a defeat and cooldowns go along; time away counts as rest
@@ -640,7 +640,7 @@ class World:
             return (me,
                     [(i, p['name'], p['pos'], int(p['back'] is not None) | arena.showing(p) << 1
                       | int(now < p['rolled'] + arena.ROLL_TIME) << 6, p['act'],
-                      p.get('look', (0, 0)) + p['body']['arms'])
+                      p.get('look', (0, 0)) + p['body']['looks'])
                      for i, p in sorted(arena.players.items())],
                     [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp),
                       c.state | (eso_creatures.OFF_BALANCE if now < c.off and c.state != eso_creatures.DEAD else 0)

@@ -23,6 +23,7 @@ STAT, BLADE = 12000, 1094 * 0.85    # a bare character's stamina, and an ordinar
 STANDARD = STAT + 10.5 * BLADE
 CAP, FULL = 0.5, 33000 / 0.5        # half of a blow at most; at the top 660 armor take off one percent
 TOP_ROW = 66                        # the row of "scale" that is the top
+SEEN = ('main', 'off', 'head', 'shoulders', 'chest', 'hands', 'waist', 'legs', 'feet')
 PLACES = ('head', 'neck', 'chest', 'shoulders', 'main', 'off', 'waist', 'legs', 'feet', 'ring', 'ring2', 'hands')
 
 
@@ -149,7 +150,7 @@ class Growth:
 
     def body(self, cid):
         """{'hp', 'st': size of the bars, 100 for a bare character; 'force': times the usual blow; 'guard': share of a blow that armor
-        takes off; 'arms': the looks of what is in both hands, for others to see; and 'power' and 'armor' as the numbers ESO
+        takes off; 'looks': the model in each of SEEN, for others; and 'power' and 'armor' as the numbers ESO
         would show}"""
         b, lv, items = self.open(cid), self.of(cid), self.rules['items']
         worn = [items[i] for i in b['worn'].values()]
@@ -161,9 +162,9 @@ class Growth:
         stat = STAT + POINT['stamina'] * b['stamina']
         force = (stat + 10.5 * power) / STANDARD if blade else 1
         guard = min(CAP, armor / FULL)
-        arms = tuple(items.get(b['worn'].get(at), {}).get('look', 0) for at in ('main', 'off'))
+        looks = tuple(items.get(b['worn'].get(at), {}).get('look', 0) for at in SEEN)
         return {'hp': 100 * (1 + POINT['health'] * b['health'] / BARE['health']), 'st': 100 * (1 + POINT['stamina'] * b['stamina'] / BARE['stamina']),
-                'force': force, 'guard': guard, 'arms': arms, 'power': power, 'armor': armor}
+                'force': force, 'guard': guard, 'looks': looks, 'power': power, 'armor': armor}
 
     def view(self, cid):
         b, me = self.open(cid), self.body(cid)

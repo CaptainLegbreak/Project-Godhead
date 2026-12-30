@@ -559,7 +559,7 @@ class SharedFightE2E(unittest.TestCase):
         for _ in range(r.u16()):
             r.u64()
             names.append(eso_transport.read_str(r))
-            r.pos += 20
+            r.pos += 34
         n = r.u16()
         rows = [struct.unpack('>HiiihHBBB', r.remaining()[i * 21:i * 21 + 21]) for i in range(n)]
         return hp, life, names, rows

@@ -141,7 +141,7 @@ def on_state(session, msg):
     for cid, name, pos, flags, blows, look in players:
         w.u64(cid)
         eso_transport.write_str(w, name)
-        w.buf += struct.pack('>iiiBBBBHH', *pos, flags, blows, *look)
+        w.buf += struct.pack('>iiiBBBB9H', *pos, flags, blows, *look)
     w.u16(len(creatures))
     for c in creatures:
         w.buf += struct.pack('>HiiihHBBB', *c[:-1])

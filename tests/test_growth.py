@@ -53,9 +53,9 @@ class GrowthTest(unittest.TestCase):
 
     def test_what_is_worn_leaves_the_bag_and_comes_back(self):
         g, cid = self.g, self.cid
-        self.assertEqual(g.body(cid)['arms'], (7, 0))
+        self.assertEqual(g.body(cid)['looks'][:2], (7, 0))
         g.wear(cid, 'shield')
-        self.assertEqual(g.body(cid)['arms'], (7, 9))
+        self.assertEqual(g.body(cid)['looks'][:2], (7, 9))
         with self.assertRaises(eso_items.ItemError):        # not of that level yet
             g.wear(cid, 'maul')
         g.earn(cid, 5000)

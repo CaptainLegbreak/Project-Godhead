@@ -138,7 +138,7 @@ help through points and better gear. Ours: experience for a kill (6% of a quest,
 the first two levels' quest experience, a shield's armor, and how hard an ordinary blow lands (16-26 of a foe's 140).
 
 Deeds `wear` (item), `strip` (place) and `grow` (how many, on what). Armor cannot be changed in a fight, weapons can. Bows and staves can be
-carried but not used. Each player in `0x7004` ends with two `u16`: the models in the main and the off hand.
+carried but not used. Each player in `0x7004` ends with nine `u16`: the models in the main and off hand, on head, shoulders, chest, hands, waist, legs and feet.
 
 ## Quests, gold and skills
 
