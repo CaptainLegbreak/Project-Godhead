@@ -38,7 +38,7 @@ LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
 LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free
 LOCAL_THINGS = 0x700A       # chests and traders of this world
 LOCAL_DEED = 0x700B         # loot, pick a lock, drink, trade: see DEEDS
-DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door', 'find')
+DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door', 'find', 'wear', 'strip', 'grow')
 
 registry = eso_transport.Registry('region')
 
@@ -141,7 +141,7 @@ def on_state(session, msg):
     for cid, name, pos, flags, blows, look in players:
         w.u64(cid)
         eso_transport.write_str(w, name)
-        w.buf += struct.pack('>iiiBBBB', *pos, flags, blows, *look)
+        w.buf += struct.pack('>iiiBBBBHH', *pos, flags, blows, *look)
     w.u16(len(creatures))
     for c in creatures:
         w.buf += struct.pack('>HiiihHBBB', *c[:-1])
@@ -200,6 +200,13 @@ def on_talk(session, msg):
     session.send(msg.stream_id, LOCAL_TALK, w.bytes())
 
 
+def _item(w, row):
+    for s in row[:6]:
+        eso_transport.write_str(w, s)
+    for n in row[6:]:
+        w.u16(n)
+
+
 @registry.handler(LOCAL_JOURNAL, 'local_journal')
 def on_journal(session, msg):
     try:
@@ -222,15 +229,21 @@ def on_journal(session, msg):
         for s in names:
             eso_transport.write_str(w, s)
     w.u16(j['room'][0]).u16(j['room'][1]).u16(len(j['bag']))
-    for item, name, kind, text, count, value in j['bag']:
-        for s in (item, name, kind, text):
-            eso_transport.write_str(w, s)
-        w.u16(count).u16(value)
+    for row in j['bag']:
+        _item(w, row)
     w.u16(len(j['things']))
     for quest, number, name, verb, at, look in j['things']:
         for s in (quest, name, verb, look):
             eso_transport.write_str(w, s)
         w.buf += struct.pack('>Biii', number, *at)
+    me = j['self']
+    w.u8(me['level']).u32(me['into']).u32(me['need']).u16(me['left']).u16(me['skill'])
+    for k in ('hp', 'st', 'power', 'armor', 'health', 'magicka', 'stamina'):
+        w.u16(round(me[k]))
+    w.u16(round(1000 * me['force'])).u16(round(1000 * me['guard'])).u8(len(me['worn']))
+    for at, row in me['worn']:
+        eso_transport.write_str(w, at)
+        _item(w, row)
     session.send(msg.stream_id, LOCAL_JOURNAL, w.bytes())
 
 

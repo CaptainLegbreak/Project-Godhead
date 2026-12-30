@@ -85,6 +85,7 @@ class Quests:
     def __init__(self, store, quests):
         self.store, self.quests, self.books = store, quests, {}
         self.reward = None      # hands out items: (character, {item: count})
+        self.finished = None    # told of every quest that ends: (character, quest)
         with store._lock:
             store.db.executescript('''
                 CREATE TABLE IF NOT EXISTS quest_progress (
@@ -174,6 +175,8 @@ class Quests:
                    *([f'+{gold} gold'] if gold else []), *ups)
         if pay.get('items') and self.reward:
             self.reward(cid, pay['items'])
+        if last and self.finished:
+            self.finished(cid, q)
         self._gathered(cid)
         return True
 

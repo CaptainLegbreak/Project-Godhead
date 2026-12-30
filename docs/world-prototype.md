@@ -120,7 +120,7 @@ A blocked heavy attack or an interrupted cast leaves a creature Off Balance for 
 - Verbs 7, 8 and 9 use, sell and buy. Selling with no item id sells all trophies.
 - **Trust:** the pins are played on the client. The server checks who holds the lock and the time taken, not each pin. Good enough at home, not for a public server.
 
-The journal (`0x7008`) ends with `u16` places used, `u16` places, and the bag: `u16` count, each id, name, kind, text, `u16` count, `u16` value.
+The journal (`0x7008`) ends with `u16` places used, `u16` places, and the bag: `u16` count, each an item: id, name, kind, text, place it is worn, weapon or weight, then `u16` count, value, level, damage, armor, model. After the quest things comes the character: `u8` level, `u32` experience into it, `u32` needed, `u16` attribute points left, `u16` skill points earned, `u16` each for health and stamina (100 is a bare character), weapon damage, armor, points in health, magicka and stamina, 1000 x blow strength, 1000 x share armor takes off, then `u8` count of worn things, each its place and an item.
 
 Not covered yet: line of sight for noticing; allies healing or shielding each other.
 
@@ -128,6 +128,17 @@ Choosing the world a character is already in changes nothing. Wounds, a defeat a
 character to another world and through a reconnect, with time away counting as rest. They are kept in
 memory, so a server restart clears them. A held player can fall but not walk. The server log names each
 world's creature count and warns when its content or walk grid is missing.
+
+### Levels and equipment
+
+`eso_growth.py` holds experience, attribute points and what is worn. Experience per level and per quest, points per level, what a point is
+worth, and the damage (stat + 10.5 x weapon) and armor (660 per percent, 50% at most) sums are ESO's as recorded on UESP. Damage and armor
+of each item and level come from the operator's own tables (`"scale"` in `loot.json`). Like ESO, foes grow with the player, so levels only
+help through points and better gear. Ours: experience for a kill (6% of a quest, more for tougher foes), quests all counted as "standard",
+the first two levels' quest experience, a shield's armor, and how hard an ordinary blow lands (16-26 of a foe's 140).
+
+Deeds `wear` (item), `strip` (place) and `grow` (how many, on what). Armor cannot be changed in a fight, weapons can. Bows and staves can be
+carried but not used. Each player in `0x7004` ends with two `u16`: the models in the main and the off hand.
 
 ## Quests, gold and skills
 

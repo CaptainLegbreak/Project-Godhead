@@ -13,6 +13,7 @@ import time
 import eso_accounts
 import eso_creatures
 import eso_finds
+import eso_growth
 import eso_items
 import eso_quests
 
@@ -46,26 +47,29 @@ class Arena:
         self.chests = chests or eso_items.Chests([], 0, [])
         self.spoils = {}      # (player, creature) -> [gold, {item: count}] waiting on a body
 
-    def join(self, cid, pos, name='', before=None, now=0.0):
-        """before: this character's record from when it last left a world."""
+    def join(self, cid, pos, name='', before=None, now=0.0, body=None):
+        """body: see eso_growth.body. before: this character's record from when it last left a world."""
         p = self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
                              'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0,
                              'st': self.MAX_ST, 'rolled': -99.0, 'rolls': 0, 'charge': None, 'moved': -99.0,
-                             'winded': False, 'act': 0, 'potion': -99.0}
+                             'winded': False, 'act': 0, 'potion': -99.0,
+                             'body': {'hp': self.MAX_HP, 'st': self.MAX_ST, 'force': 1.0, 'guard': 0.0, 'arms': (0, 0)}}
+        if body:
+            p.update(body=body, hp=body['hp'], st=body['st'])
         if before:      # wounds, a defeat and cooldowns go along; time away counts as rest
             p.update({k: before[k] for k in ('hp', 'hurt', 'life', 'back', 'swing', 'held', 'free', 'st', 'rolled', 'rolls', 'potion')})
-            p['st'] = min(self.MAX_ST, p['st'] + self.ST_REGEN * (now - before['left']))
+            p['st'] = min(p['body']['st'], p['st'] + self.ST_REGEN * (now - before['left']))
             if p['back'] is None:
                 rest = now - max(before['left'], before['hurt'] + self.REGEN_DELAY)
-                p['hp'] = min(self.MAX_HP, p['hp'] + self.REGEN * max(0.0, rest))
+                p['hp'] = min(p['body']['hp'], p['hp'] + self.REGEN * max(0.0, rest))
 
     def tick(self, dt, now):
         for p in self.players.values():
             if p['back'] is not None:
                 if now >= p['back']:
-                    p.update(hp=self.MAX_HP, st=self.MAX_ST, winded=False, back=None, held=0.0, pos=self.spawn, life=(p['life'] + 1) % 256)
+                    p.update(hp=p['body']['hp'], st=p['body']['st'], winded=False, back=None, held=0.0, pos=self.spawn, life=(p['life'] + 1) % 256)
             elif now - p['hurt'] > self.REGEN_DELAY:
-                p['hp'] = min(self.MAX_HP, p['hp'] + self.REGEN * dt)
+                p['hp'] = min(p['body']['hp'], p['hp'] + self.REGEN * dt)
         for cid, p in self.players.items():
             self._breathe(cid, p, dt, now)
         alive = {i: p['pos'] for i, p in self.players.items() if p['back'] is None}
@@ -75,7 +79,7 @@ class Arena:
             p = self.players[cid]
             if hold and now >= p['free']:
                 p['held'], p['free'], p['charge'] = now + hold, now + hold + self.FREE, None
-            p['hp'], p['hurt'] = max(0.0, p['hp'] - amount), now
+            p['hp'], p['hurt'] = max(0.0, p['hp'] - amount * (1 - p['body']['guard'])), now
             self.chests.release(cid)        # no picking locks under the blows
             if p['hp'] <= 0 and p['back'] is None:
                 p['back'] = now + self.DOWN
@@ -107,7 +111,7 @@ class Arena:
             self._pay(p, self.SNEAK * dt)
         elif not p['stance'] & eso_creatures.BLOCK and now >= p['rolled'] + self.ROLL_TIME:   # holding the button is enough
             rest = now - p['hurt'] > self.REGEN_DELAY and not self.sim.hunts(cid)
-            p['st'] = min(self.MAX_ST, p['st'] + self.ST_REGEN * dt * (self.ST_REST if rest else 1))
+            p['st'] = min(p['body']['st'], p['st'] + self.ST_REGEN * dt * (self.ST_REST if rest else 1))
             if p['st'] >= self.WINDED:
                 p['winded'] = False
 
@@ -153,9 +157,9 @@ class Arena:
         if bash:
             self._pay(p, self.BASH)
         self.sim.stance[cid], self.sim.now = stance, now
-        dealt = self.sim.strike(creature_id, cid, p['pos'], self.sim.rng.uniform(*self.DAMAGE), heavy)
+        dealt = self.sim.strike(creature_id, cid, p['pos'], self.sim.rng.uniform(*self.DAMAGE) * p['body']['force'], heavy)
         if heavy and dealt:
-            p['st'] = min(self.MAX_ST, p['st'] + self.HEAVY_BACK * (eso_creatures.PUNISH if self.sim.punished else 1))
+            p['st'] = min(p['body']['st'], p['st'] + self.HEAVY_BACK * (eso_creatures.PUNISH if self.sim.punished else 1))
         return dealt
 
 
@@ -181,6 +185,7 @@ class World:
         self.known = eso_finds.Known(store)
         self.bags = eso_items.Bags(store, self.quests, self.items)
         self.quests.reward = self.bags.reward
+        self.growth = eso_growth.Growth(store, self.quests, self.bags)
         self.traders = {}     # world number -> {name: [items for sale]}
         self.people = {}      # world number -> {name: [positions]}
         self.arenas = {}
@@ -306,6 +311,7 @@ class World:
             for cid in by:
                 if cid in arena.players:
                     self.quests.killed(cid, arena.number, kin)
+                    self.growth.kill(cid, arena.sim.creatures[creature].max_hp)
                     gold, items = eso_items.roll(self.items['loot'].get(kin, {}), arena.sim.rng)
                     if gold or items:       # everybody who fought it finds their own
                         arena.spoils[cid, creature] = [gold, items]
@@ -355,7 +361,8 @@ class World:
                 raise WorldError('you are down')
             act = {'loot': self._loot, 'pick': self._pick, 'opened': self._opened, 'broke': self._broke,
                    'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
-                   'buy': self._buy, 'touch': self._touch, 'door': self._door, 'find': self._find}.get(verb)
+                   'buy': self._buy, 'touch': self._touch, 'door': self._door, 'find': self._find,
+                   'wear': self._wear, 'strip': self._strip, 'grow': self._grow}.get(verb)
             if act is None:
                 raise WorldError('unknown deed')
             if item and item not in self.items['items']:
@@ -486,10 +493,33 @@ class World:
             raise WorldError(f"too soon: {int(me['potion'] + eso_items.POTION_REST - now) + 1} s")
         self.bags.change(cid, 0, {item: -1})
         me['potion'] = now
-        me['hp'] = min(arena.MAX_HP, me['hp'] + d.get('health', 0))
-        me['st'] = min(arena.MAX_ST, me['st'] + d.get('stamina', 0))
+        me['hp'] = min(me['body']['hp'], me['hp'] + d.get('health', 0))
+        me['st'] = min(me['body']['st'], me['st'] + d.get('stamina', 0))
         self.bags.tell(cid)
         return d['name'], int(eso_items.POTION_REST), 0, 0
+
+    def _fit(self, me, cid):
+        me['body'] = b = self.growth.body(cid)
+        me.update(hp=min(me['hp'], b['hp']), st=min(me['st'], b['st']))
+
+    def _wear(self, arena, cid, me, now, number, item, who):
+        if arena.sim.hunts(cid) and eso_growth.place(self.items['items'].get(item, {})) not in ('main', 'off'):
+            raise WorldError('not while something is after you')      # weapons can be changed in a fight, armor cannot
+        self.growth.wear(cid, item)
+        self._fit(me, cid)
+        return '', 1, 0, 0
+
+    def _strip(self, arena, cid, me, now, number, item, who):
+        if arena.sim.hunts(cid) and who not in ('main', 'off'):
+            raise WorldError('not while something is after you')
+        self.growth.strip(cid, who)
+        self._fit(me, cid)
+        return '', 1, 0, 0
+
+    def _grow(self, arena, cid, me, now, number, item, who):
+        self.growth.spend(cid, who, number)
+        self._fit(me, cid)
+        return '', self.growth.left(cid), 0, 0
 
     def _trader(self, arena, cid, who):
         if who not in self.traders[arena.number]:
@@ -510,8 +540,9 @@ class World:
     def journal(self, session):
         with self.lock:
             arena, cid = self._in(session)
-            bag = self.bags.view(cid)
-            return dict(self.quests.view(cid, arena.number, self._around(arena, cid)), bag=bag,
+            bag, me = self.bags.view(cid), self.growth.view(cid)
+            me['worn'] = [(at, self.bags.row(i, 1)) for at, i in me['worn'].items()]
+            return dict(self.quests.view(cid, arena.number, self._around(arena, cid)), bag=bag, self=me,
                         room=(eso_items.slots(self.bags.open(cid)), eso_items.SLOTS))
 
     def _exit(self, session):
@@ -526,6 +557,7 @@ class World:
                 arena.spoils = {k: v for k, v in arena.spoils.items() if k[0] != cid}
             self.quests.close(cid)
             self.bags.close(cid)
+            self.growth.close(cid)
             self.known.close(cid)
 
     def _save(self, arena, cid):
@@ -560,7 +592,7 @@ class World:
                     (cid, number)).fetchone()
             pos = (r['x'], r['y'], r['z']) if r else arena.spawn
             c = self.store.get_character(cid)
-            arena.join(cid, pos, c['name'], self.away.pop(cid, None), time.monotonic())
+            arena.join(cid, pos, c['name'], self.away.pop(cid, None), time.monotonic(), self.growth.body(cid))
             race = eso_accounts.RACES.index(c['race']) if c['race'] in eso_accounts.RACES else 0
             arena.players[cid]['look'] = (race, c['sex'] << 4 | c['look'])
             self.store.set_world(cid, number if number < 1 << 16 else 0)
@@ -608,7 +640,7 @@ class World:
             return (me,
                     [(i, p['name'], p['pos'], int(p['back'] is not None) | arena.showing(p) << 1
                       | int(now < p['rolled'] + arena.ROLL_TIME) << 6, p['act'],
-                      p.get('look', (0, 0)))
+                      p.get('look', (0, 0)) + p['body']['arms'])
                      for i, p in sorted(arena.players.items())],
                     [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp),
                       c.state | (eso_creatures.OFF_BALANCE if now < c.off and c.state != eso_creatures.DEAD else 0)

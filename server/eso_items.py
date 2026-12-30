@@ -6,7 +6,11 @@ items.json in the content folder, written by the operator:
    "starter": {"id": count},                             given once to every character
    "loot": {"kin": {"gold": [min, max], "gold_chance": 1, "items": [["id", chance, min, max]]}},
    "locks": [{"name", "weight", "seconds", "force", "xp", "gold", "items"}],     easiest first
+   "worn": ["id", ...],                                  what a new character has on
+   "scale": {"power": [...], "armor": [...]},            weapon damage and heavy armor of each level, for eso_growth
    "wares": {"role": ["id", ...]}}                       a person with this role trades, and buys everything
+
+Gear has a "slot" and "level", "power" or "armor", and "look", the number of its model; without a slot it can only be carried.
 
 Whatever changes a bag or a purse is one database transaction, so nothing is paid or taken by halves.
 The pins of a lock are played on the client; the server owns the lock, the picks, the clock and the contents.
@@ -42,6 +46,7 @@ def load(path, *more):
             m = json.load(f)
         d['items'] = {**m.get('items', {}), **d['items']}
         d['loot'] = {**d['loot'], **m.get('loot', {})}
+        d.update({k: m[k] for k in ('scale', 'worn') if k in m})
         d['locks'] = [{**k, **m.get('locks', {}).get(k['name'], {})} for k in d['locks']]
     known = d['items']
     for i, v in known.items():
@@ -101,8 +106,8 @@ class Bags:
     def close(self, cid):
         self.bags.pop(cid, None)
 
-    def change(self, cid, gold=0, items=None, room=True):
-        """Adds and takes together, or not at all. room=False: even into a full bag."""
+    def change(self, cid, gold=0, items=None, room=True, also=None):
+        """Adds and takes together, or not at all. room=False: even into a full bag. also(db): more to write in the same go."""
         book, bag = self.quests.open(cid), dict(self.open(cid))
         changed = {i: n for i, n in (items or {}).items() if n}
         for i, n in changed.items():
@@ -121,6 +126,8 @@ class Bags:
                     db.execute('INSERT OR REPLACE INTO bags VALUES(?,?,?)', (cid, i, bag[i]))
                 else:
                     db.execute('DELETE FROM bags WHERE character_id=? AND item=?', (cid, i))
+            if also:
+                also(db)
             if gold:
                 db.execute('INSERT OR REPLACE INTO purses VALUES(?,?)', (cid, book['gold'] + gold))
         self.bags[cid] = bag
@@ -172,10 +179,16 @@ class Bags:
         self.tell(cid, f"+{count} {self.rules['items'][item]['name']}")
 
     def view(self, cid):
-        """[(id, name, kind, text, count, value)], potions and tools first."""
+        """Rows, potions and tools first."""
         rows = [(i, n, self.rules['items'][i]) for i, n in self.open(cid).items()]
         rows.sort(key=lambda r: (-KINDS.index(r[2]['kind']), r[2]['name']))
-        return [(i, d['name'], d['kind'], d.get('text', ''), n, d['value']) for i, n, d in rows]
+        return [self.row(i, n) for i, n, _ in rows]
+
+    def row(self, i, n):
+        """(id, name, kind, text, slot, weapon or weight, count, value, level, power, armor, look)"""
+        d = self.rules['items'][i]
+        return (i, d['name'], d['kind'], d.get('text', ''), d.get('slot', ''), d.get('weapon') or d.get('weight', ''),
+                n, d['value'], d.get('level', 0), d.get('power', 0), d.get('armor', 0), d.get('look', 0))
 
 
 class Chests:
