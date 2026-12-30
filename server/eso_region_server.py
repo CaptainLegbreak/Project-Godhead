@@ -38,7 +38,7 @@ LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
 LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free
 LOCAL_THINGS = 0x700A       # chests and traders of this world
 LOCAL_DEED = 0x700B         # loot, pick a lock, drink, trade: see DEEDS
-DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door')
+DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door', 'find')
 
 registry = eso_transport.Registry('region')
 
@@ -237,7 +237,7 @@ def on_journal(session, msg):
 @registry.handler(LOCAL_THINGS, 'local_things')
 def on_things(session, msg):
     try:
-        chests, locks, traders = session.context['world'].things(session)
+        chests, locks, traders, finds = session.context['world'].things(session)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_THINGS, e)
     w = eso_protocol.ByteWriter().u8(1).u8(len(locks))
@@ -254,6 +254,9 @@ def on_things(session, msg):
             for s in (item, title, text):
                 eso_transport.write_str(w, s)
             w.u16(price)
+    w.u16(len(finds))
+    for number, what in finds:
+        w.u16(number).u8(what)
     session.send(msg.stream_id, LOCAL_THINGS, w.bytes())
 
 

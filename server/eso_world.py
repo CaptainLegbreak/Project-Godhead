@@ -12,6 +12,7 @@ import time
 
 import eso_accounts
 import eso_creatures
+import eso_finds
 import eso_items
 import eso_quests
 
@@ -39,6 +40,7 @@ class Arena:
         self.number, self.spawn = number, tuple(spawn)
         self.sim = eso_creatures.Sim(specs, nav, below=below)
         self.doors = {d['id']: d['ends'] for d in doors}
+        self.finds = eso_finds.Finds({})
         self.locks = {}       # door -> the part of a quest from which it opens; the way back out is always free
         self.players = {}
         self.chests = chests or eso_items.Chests([], 0, [])
@@ -80,6 +82,7 @@ class Arena:
         blocked, self.sim.blocked = self.sim.blocked, []
         for cid in blocked:
             self._pay(self.players[cid], self.GUARD)
+        self.finds.tick(now, [p['pos'] for p in self.players.values()])
         self.chests.tick(now, {i: (p['pos'], p['back'] is not None) for i, p in self.players.items()})
         for key in [k for k in self.spoils if self.sim.creatures[k[1]].state != eso_creatures.DEAD]:
             del self.spoils[key]            # the body is gone, and what was on it
@@ -172,7 +175,9 @@ class World:
         converted = sorted(glob.glob(os.path.join(data_dir, '*', 'quests.json'))) if data_dir else ()
         self.quests = eso_quests.Quests(store, eso_quests.load(
             os.path.join(content_dir, 'quests.json') if content_dir else None, *converted))
-        self.items = eso_items.load(os.path.join(content_dir, 'items.json') if content_dir else None, *converted)
+        found = sorted(glob.glob(os.path.join(data_dir, '*', 'finds.json'))) if data_dir else ()
+        self.items = eso_items.load(os.path.join(content_dir, 'items.json') if content_dir else None, *converted, *found)
+        self.known = eso_finds.Known(store)
         self.bags = eso_items.Bags(store, self.quests, self.items)
         self.quests.reward = self.bags.reward
         self.traders = {}     # world number -> {name: [items for sale]}
@@ -251,6 +256,8 @@ class World:
             chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'])
             self.arenas[number] = Arena(number, spawn, specs, nav, chests, below, doors)
             self.arenas[number].sim.fooled = lambda c, cid: bool(c.fooled) and self.quests.sees(cid, c.fooled)
+            self.arenas[number].finds = eso_finds.Finds(place.get('finds'), eso_finds.load(
+                self.data_dir and os.path.join(self.data_dir, str(number), 'finds.json')))
             self.arenas[number].locks = {int(k): v for k, v in place.get('locks', {}).items()}
             self.people[number] = self._people(place)
             self.traders[number] = {n['name']: self.items['wares'][n['role']] for n in place.get('npcs', [])
@@ -320,15 +327,19 @@ class World:
     # -- loot, locks, potions and trade -------------------------------------------------
 
     def things(self, session):
-        """(chests [(id, position, level, 0 locked | 1 being picked | 2 open)], lock names, traders {name: [(id, name, text, price)]})"""
+        """(chests [(id, position, level, 0 locked | 1 being picked | 2 open)], lock names, traders {name: [(id, name, text, price)]},
+        finds [(number, what grows there)]): nodes that are grown, and skyshards this character still has to find"""
         with self.lock:
-            arena, _ = self._in(session)
+            arena, cid = self._in(session)
+            known, f = self.known.open(cid), arena.finds
+            finds = sorted(f.out.items()) + [(i, 0) for i, s in f.spots.items()
+                                             if s[0] == 'skyshard' and f'shard:{arena.number}:{i}' not in known]
             known = self.items['items']
             return ([(i, c['pos'], c['level'], 2 if c['opened'] is not None else int(c['by'] is not None))
                      for i, c in sorted(arena.chests.chests.items())],
                     [q['name'] for q in self.items['locks']],
                     {n: [(i, known[i]['name'], known[i].get('text', ''), self.bags.price(i)) for i in w]
-                     for n, w in self.traders[arena.number].items()})
+                     for n, w in self.traders[arena.number].items()}, finds)
 
     def deed(self, session, verb, number, item, who):
         """What a player does with things. Returns (text, three numbers); raises when it cannot be done."""
@@ -339,14 +350,14 @@ class World:
                 raise WorldError('you are down')
             act = {'loot': self._loot, 'pick': self._pick, 'opened': self._opened, 'broke': self._broke,
                    'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
-                   'buy': self._buy, 'touch': self._touch, 'door': self._door}.get(verb)
+                   'buy': self._buy, 'touch': self._touch, 'door': self._door, 'find': self._find}.get(verb)
             if act is None:
                 raise WorldError('unknown deed')
             if item and item not in self.items['items']:
                 raise WorldError('unknown item')
             try:
                 return act(arena, cid, me, now, number, item, who)
-            except eso_items.ItemError as e:
+            except (eso_items.ItemError, eso_finds.FindError) as e:
                 raise WorldError(str(e))
 
     def _loot(self, arena, cid, me, now, *_):
@@ -386,6 +397,31 @@ class World:
                 self.quests.moved(cid, arena.number, *me['pos'])
                 return '', number, 0, 0
         raise WorldError('no door here')
+
+    def _find(self, arena, cid, me, now, number, item, who):
+        """Skyshards, books and nodes. who: the number of the book somebody opened."""
+        f = arena.finds
+        kind, pos, book = f.spots.get(number, ('', (0, 0, 0), ''))
+        if not kind or eso_items.apart(me['pos'], pos) > eso_finds.REACH:
+            raise WorldError('nothing to find here')
+        if kind == 'skyshard':
+            if not self.known.add(cid, f'shard:{arena.number}:{number}'):
+                raise WorldError('you have this one already')
+            n = sum(w.startswith('shard:') for w in self.known.open(cid))
+            self.bags.tell(cid, f'Skyshard {n % eso_finds.SHARDS or eso_finds.SHARDS}/{eso_finds.SHARDS}',
+                           *(['+1 skill point'] if n % eso_finds.SHARDS == 0 else []))
+            return '', n, 0, 0
+        if kind in ('book', 'shelf'):
+            book = book or who
+            if book not in f.books:
+                raise WorldError('no such book')
+            return '', int(self.known.add(cid, f'book:{book}')), 0, 0
+        if arena.sim.hunts(cid):
+            raise WorldError('not while something is after you')
+        if eso_items.slots(self.bags.open(cid)) >= eso_items.SLOTS:
+            raise WorldError('your bag is full')
+        self.bags.give(cid, 0, f.take(number, now))
+        return '', 1, 0, 0
 
     def _force_chance(self, cid, lock):
         return min(100, lock['force'] + int(0.7 * self.quests.levels(cid)['Lockpicking'])) if lock['force'] else 0
@@ -485,6 +521,7 @@ class World:
                 arena.spoils = {k: v for k, v in arena.spoils.items() if k[0] != cid}
             self.quests.close(cid)
             self.bags.close(cid)
+            self.known.close(cid)
 
     def _save(self, arena, cid):
         with self.store._lock:
@@ -558,7 +595,7 @@ class World:
         blows: a count that goes up with each one, plus 64 for a heavy attack or 128 for a bash."""
         with self.lock:
             arena, cid = self._in(session)
-            me = dict(arena.players[cid], news=self.quests.open(cid)['news'], things=arena.chests.seq)
+            me = dict(arena.players[cid], news=self.quests.open(cid)['news'], things=(arena.chests.seq + arena.finds.seq + len(self.known.open(cid))) % 256)
             now = time.monotonic()
             me['flags'] = (int(now < me['held'])
                            | arena.sim.noticed(cid, me['pos']) << 1

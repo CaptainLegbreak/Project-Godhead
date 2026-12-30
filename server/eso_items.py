@@ -2,7 +2,7 @@
 
 items.json in the content folder, written by the operator:
 
-  {"items": {"id": {"name": "...", "kind": "trophy|gear|potion|tool", "value": 4, "text": "...", "health": 0, "stamina": 0}},
+  {"items": {"id": {"name": "...", "kind": "trophy|material|gear|potion|tool", "value": 4, "text": "...", "health": 0, "stamina": 0}},
    "starter": {"id": count},                             given once to every character
    "loot": {"kin": {"gold": [min, max], "items": [["id", chance, min, max]]}},
    "locks": [{"name", "weight", "seconds", "force", "xp", "gold", "items"}],     easiest first
@@ -15,7 +15,7 @@ import json
 import os
 import random
 
-KINDS = ('trophy', 'gear', 'potion', 'tool')
+KINDS = ('trophy', 'material', 'gear', 'potion', 'tool')
 SLOTS, STACK = 60, 200
 MARKUP = 3            # a trader sells at this many times the value
 POTION_REST = 45.0    # seconds between two draughts
