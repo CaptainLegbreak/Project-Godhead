@@ -35,6 +35,7 @@ REEL, CALM = 2.0, 4.0     # seconds stunned; seconds it ignores players after gi
 OPEN, STEADY = 7.0, 15.0  # seconds Off Balance, then seconds it cannot be again
 HEAVY, PUNISH = 2.0, 1.7  # a full heavy attack; the same on an Off Balance creature, on top
 RESPAWN = 30.0
+SHY = 45                             # 0.1 m: how near one gets to a small animal
 HIDDEN, CALLED_FROM = 1000, 400       # 0.1 m: how far below the ground, and from how near
 
 
@@ -138,6 +139,7 @@ class Creature:
         self.roam = float(spec.get('roam', 5)) * 10
         self.stand_off = float(spec.get('stand_off', 0)) * 10   # archers stop this far away
         self.polite = bool(spec.get('polite', False))           # stops for a player close by
+        self.shy, self.den = bool(spec.get('shy', False)), self.home       # runs from players, but not far from where it lives
         self.route = [(float(x) * 10, float(z) * 10) for x, z in spec.get('route', [])]
         self.leg, self.goal = 0, self.home
         self.moves = [Move(m) for m in spec.get('moves', [])]
@@ -164,8 +166,8 @@ class Sim:
     """All creatures of one world. tick() is pure state: no sockets, no clock."""
     SWING = 1.4
 
-    def __init__(self, specs, nav=None, rng=None, below=None):
-        """below: the walk grid of the rooms and caves under the ground."""
+    def __init__(self, specs, nav=None, rng=None, below=None, above=None):
+        """below, above: the walk grids of the rooms and caves under the ground, and of platforms over it."""
         self.nav = nav or Nav()
         self.rng = rng or random.Random()
         self.stance, self.now = {}, 0.0     # {player id: flags}, set by the caller
@@ -180,8 +182,11 @@ class Sim:
             if c.called or c.when:
                 self._hide(c)
         for c in self.creatures.values():
-            low = below.cell(c.x, c.z, 8) if below and below.cells else None
-            c.nav = below if low and abs(below.cells[low] - c.home[1]) < 40 else self.nav
+            c.nav = self.nav
+            for other in (below, above):
+                at = other.cell(c.x, c.z, 8) if other and other.cells else None
+                if at and abs(other.cells[at] - c.home[1]) < 40:
+                    c.nav = other
             cell = c.nav.cell(c.x, c.z, 8)
             if c.nav.cells and cell:
                 c.x, c.z = cell[0] * CELL + CELL / 2, cell[1] * CELL + CELL / 2
@@ -432,6 +437,18 @@ class Sim:
               and not self._travel(c, t[0], t[2], c.run, dt, now)):
             self._give_up(c)
 
+    def _flee(self, c, players):
+        """A small animal runs from whoever comes close, to somewhere near its den."""
+        near = min(players.values(), key=lambda p: self.gap(c, p[0], p[2]), default=None)
+        if near is None or self.gap(c, near[0], near[2]) > SHY or abs(near[1] - c.y) > 40:
+            return False
+        spots = [(c.den[0] + math.sin(a) * 90, c.den[2] + math.cos(a) * 90)
+                 for a in (self.rng.uniform(0, math.tau) for _ in range(6))]
+        x, z = max(spots, key=lambda q: math.hypot(q[0] - near[0], q[1] - near[2]))
+        c.home = (x, c.nav.height(x, z, c.y), z)
+        self._enter(c, RETURN, 5)
+        return True
+
     def _stroll(self, c):
         if c.once and c.leg == len(c.route):
             c.away = True
@@ -500,6 +517,8 @@ class Sim:
                 if there:
                     c.calm = now + CALM
                     self._enter(c, IDLE, self.rng.uniform(1, 3))
+            elif c.shy and self._flee(c, players):
+                pass
             elif c.polite and any(self.gap(c, p[0], p[2]) < 25 and abs(p[1] - c.y) < 30 for p in players.values()):
                 p = min(players.values(), key=lambda p: self.gap(c, p[0], p[2]))
                 self._face(c, p[0], p[2])

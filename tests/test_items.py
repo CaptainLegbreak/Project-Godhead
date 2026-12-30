@@ -91,6 +91,22 @@ class ItemsTest(unittest.TestCase):
         self.clock += seconds
         self.arena.tick(0.0, self.clock)
 
+    def test_loot_counted_from_a_log_wins(self):
+        base, log = (os.path.join(self.tmp.name, n) for n in ('base.json', 'log.json'))
+        pick = {'name': 'Pick', 'kind': 'tool', 'value': 1}
+        with open(base, 'w') as f:
+            json.dump({'items': {'lockpick': pick}, 'loot': {'wolf': {'gold': [5, 5]}, 'bear': {'gold': [1, 1]}},
+                       'locks': [{'name': 'Simple', 'weight': 1, 'seconds': 9, 'force': 0, 'xp': 1}]}, f)
+        with open(log, 'w') as f:
+            json.dump({'items': {'hide': {'name': 'Hide', 'kind': 'trophy', 'value': 1}},
+                       'loot': {'wolf': {'items': [['hide', 1, 1, 1]], 'gold': [3, 3], 'gold_chance': 0}},
+                       'locks': {'Simple': {'gold': [7, 7], 'items': []}, 'Other': {}}}, f)
+        rules = eso_items.load(base, log)
+        rng = random.Random(1)
+        self.assertEqual(eso_items.roll(rules['loot']['wolf'], rng), (0, {'hide': 1}))
+        self.assertEqual(eso_items.roll(rules['loot']['bear'], rng), (1, {}))
+        self.assertEqual([(k['name'], k['seconds'], k['gold']) for k in rules['locks']], [('Simple', 9, [7, 7])])
+
     def test_starter_items_come_once(self):
         self.assertEqual(self.bag(), {'lockpick': 2, 'heal': 1})
         self.do('use', item='heal')

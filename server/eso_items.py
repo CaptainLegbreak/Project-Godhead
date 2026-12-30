@@ -4,7 +4,7 @@ items.json in the content folder, written by the operator:
 
   {"items": {"id": {"name": "...", "kind": "trophy|material|gear|potion|tool", "value": 4, "text": "...", "health": 0, "stamina": 0}},
    "starter": {"id": count},                             given once to every character
-   "loot": {"kin": {"gold": [min, max], "items": [["id", chance, min, max]]}},
+   "loot": {"kin": {"gold": [min, max], "gold_chance": 1, "items": [["id", chance, min, max]]}},
    "locks": [{"name", "weight", "seconds", "force", "xp", "gold", "items"}],     easiest first
    "wares": {"role": ["id", ...]}}                       a person with this role trades, and buys everything
 
@@ -30,7 +30,8 @@ class ItemError(ValueError):
 
 
 def load(path, *more):
-    """more: files whose "items" are added, such as the rewards of converted quests."""
+    """more: files whose "items" are added, such as the rewards of converted quests. Those with "loot" and "locks"
+    ({name of the lock: what is in the chest}) win over the ones here."""
     empty = {'items': {}, 'starter': {}, 'loot': {}, 'locks': [], 'wares': {}}
     if not path or not os.path.exists(path):
         return empty
@@ -38,7 +39,10 @@ def load(path, *more):
         d = dict(empty, **json.load(f))
     for p in more:
         with open(p, encoding='utf-8') as f:
-            d['items'] = {**json.load(f).get('items', {}), **d['items']}
+            m = json.load(f)
+        d['items'] = {**m.get('items', {}), **d['items']}
+        d['loot'] = {**d['loot'], **m.get('loot', {})}
+        d['locks'] = [{**k, **m.get('locks', {}).get(k['name'], {})} for k in d['locks']]
     known = d['items']
     for i, v in known.items():
         if v.get('kind') not in KINDS or not v.get('name') or int(v.get('value', -1)) < 0:
@@ -54,7 +58,7 @@ def load(path, *more):
 
 def roll(table, rng):
     """(gold, {item: count}) from one loot table."""
-    gold = rng.randint(*table['gold']) if table.get('gold') else 0
+    gold = rng.randint(*table['gold']) if table.get('gold') and rng.random() < table.get('gold_chance', 1) else 0
     items = {}
     for item, chance, low, high in table.get('items', []):
         if rng.random() < chance:

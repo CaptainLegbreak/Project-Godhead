@@ -1,5 +1,6 @@
 import copy
 import json
+import math
 import os
 import struct
 import sys
@@ -379,6 +380,19 @@ class StoryTest(unittest.TestCase):
 
 
 class PhaseTest(unittest.TestCase):
+    def test_small_animals_run_but_stay_near_their_den(self):
+        import eso_creatures as ec
+        sim = ec.Sim([dict(WOLF, hostile=False, shy=True, run=6, roam=1)])
+        hare, = sim.creatures.values()
+        den, far = hare.den, 0
+        for i in range(600):
+            me = (hare.x + 20, hare.y, hare.z)      # always right behind it
+            sim.tick(0.1, i / 10, {1: me})
+            far = max(far, math.hypot(hare.x - den[0], hare.z - den[2]))
+        self.assertTrue(40 < far < 100, far)
+        sim.tick(0.1, 61, {1: (hare.x + 900, hare.y, hare.z)})
+        self.assertNotEqual(hare.state, ec.DEAD)
+
     def test_creatures_come_and_go_with_the_story(self):
         import eso_creatures as ec
         at = {'quest': 'war', 'from': 0}

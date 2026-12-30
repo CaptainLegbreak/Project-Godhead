@@ -36,9 +36,9 @@ class Arena:
     BREAK_FREE, GUARD, BASH, SPRINT, SNEAK = 45.0, 15.0, 6.0, 4.0, 2.0
     CHARGE, HEAVY_BACK, WINDED = 0.75, 19.0, 10.0
 
-    def __init__(self, number, spawn, specs, nav, chests=None, below=None, doors=()):
+    def __init__(self, number, spawn, specs, nav, chests=None, below=None, doors=(), above=None):
         self.number, self.spawn = number, tuple(spawn)
-        self.sim = eso_creatures.Sim(specs, nav, below=below)
+        self.sim = eso_creatures.Sim(specs, nav, below=below, above=above)
         self.doors = {d['id']: d['ends'] for d in doors}
         self.finds = eso_finds.Finds({})
         self.locks = {}       # door -> the part of a quest from which it opens; the way back out is always free
@@ -175,8 +175,9 @@ class World:
         converted = sorted(glob.glob(os.path.join(data_dir, '*', 'quests.json'))) if data_dir else ()
         self.quests = eso_quests.Quests(store, eso_quests.load(
             os.path.join(content_dir, 'quests.json') if content_dir else None, *converted))
+        dropped = sorted(glob.glob(os.path.join(data_dir, '*', 'loot.json'))) if data_dir else ()
         found = sorted(glob.glob(os.path.join(data_dir, '*', 'finds.json'))) if data_dir else ()
-        self.items = eso_items.load(os.path.join(content_dir, 'items.json') if content_dir else None, *converted, *found)
+        self.items = eso_items.load(os.path.join(content_dir, 'items.json') if content_dir else None, *converted, *found, *dropped)
         self.known = eso_finds.Known(store)
         self.bags = eso_items.Bags(store, self.quests, self.items)
         self.quests.reward = self.bags.reward
@@ -235,7 +236,7 @@ class World:
 
     def _arena(self, number):
         if number not in self.arenas:
-            spawn, nav, below, doors = self.spawn, None, None, []
+            spawn, nav, below, above, doors = self.spawn, None, None, None, []
             if self.data_dir:
                 base = os.path.join(self.data_dir, str(number))
                 try:
@@ -245,6 +246,7 @@ class World:
                     pass
                 nav = eso_creatures.Nav.load(os.path.join(base, 'nav.bin'))
                 below = eso_creatures.Nav.load(os.path.join(base, 'nav_below.bin'))
+                above = eso_creatures.Nav.load(os.path.join(base, 'nav_above.bin'))
                 if os.path.exists(os.path.join(base, 'doors.json')):
                     with open(os.path.join(base, 'doors.json'), encoding='utf-8') as f:
                         doors = json.load(f)
@@ -254,7 +256,7 @@ class World:
             place = self._content(number)
             doors = doors + place.get('doors', [])
             chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'])
-            self.arenas[number] = Arena(number, spawn, specs, nav, chests, below, doors)
+            self.arenas[number] = Arena(number, spawn, specs, nav, chests, below, doors, above)
             self.arenas[number].sim.fooled = lambda c, cid: bool(c.fooled) and self.quests.sees(cid, c.fooled)
             self.arenas[number].finds = eso_finds.Finds(place.get('finds'), eso_finds.load(
                 self.data_dir and os.path.join(self.data_dir, str(number), 'finds.json')))
