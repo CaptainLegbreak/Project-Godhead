@@ -309,6 +309,9 @@ class World:
                         arena.spoils[cid, creature] = [gold, items]
         arena.sim.call({cid: p['pos'] for cid, p in arena.players.items() if p['back'] is None},
                        lambda cid, on: self.quests.at_stage(cid, on['quest'], on['stage']))
+        arena.sim.phase(arena.players, self.quests.sees)
+        for cid in arena.players:
+            self.quests.waited(cid, arena.number, arena.players[cid]['pos'], time.monotonic())
         arena.sim.levels = {cid: self.quests.levels(cid) for cid in arena.players}
 
     def talk(self, session, name, agree):

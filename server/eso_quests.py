@@ -18,6 +18,17 @@ More kinds of stage and more ways to speak, used by quests converted from ESO's 
       "found": {"name", "verb", "at": [x, y, z], "kin": "..."}    a quest read off a thing or a body instead of given by a person;
                                        with "kin", only after the player has brought one of those down
 
+      {"kind": "wait", "text": "...", "at": [x, y, z], "radius": 12, "seconds": 20}
+      {"kind": "gather", "text": "...", "from": {"quest": ["Person", ...]}, "early": {"Person": {...}}}
+                                       done once all those quests are; "early" people let one go on to the last stage without
+      "who" in a "use" stage: {"Person": {"thing": n, "pages": ...}}    somebody to talk to in place of touching that thing
+      "after" in one of the things: n    it can only be done once thing n is
+A quest may also have
+      "givers": {"Person": {"offer" or "pages", "needs"}}    more people who offer it, in their own words
+      "needs": {"any": ["quest", ...]}    one of these finished first;    "bars": ["quest", ...]    not offered once one of these has begun
+      "when": ...    a part of other quests during which it is offered, see Quests.sees
+      "ahead": true    the people of its last stage can end it at any time
+
 Such files sit beside the converted world (ESO_WORLD_DATA/<world>/quests.json) and are read as well.
 
 A talk stage may name several people: that is a choice, and each may pay differently.
@@ -61,7 +72,7 @@ def load(*paths):
         if q['id'] in out or not q['stages']:
             raise ValueError(f"quest {q['id']!r}: repeated id or no stages")
         for s in q['stages']:
-            if not {'visit': 'at', 'kill': 'kin', 'talk': 'who', 'use': 'things'}.get(s['kind'], '') in s or 'text' not in s:
+            if not {'visit': 'at', 'kill': 'kin', 'talk': 'who', 'use': 'things', 'wait': 'at', 'gather': 'from'}.get(s['kind'], '') in s or 'text' not in s:
                 raise ValueError(f"quest {q['id']!r}: bad stage {s}")
             for who in s.get('who', {}).values():
                 if set(who.get('skills', {})) - set(SKILLS):
@@ -99,9 +110,9 @@ class Quests:
                 quests = {r['quest']: [r['stage'], r['count'], r['done']] for r in rows if r['quest'] in self.quests}
                 purse = db.execute('SELECT gold FROM purses WHERE character_id=?', (cid,)).fetchone()
                 xp = {r['skill']: r['xp'] for r in db.execute('SELECT skill,xp FROM skills WHERE character_id=?', (cid,))}
-            self.books[cid] = {'quests': quests, 'gold': purse['gold'] if purse else 0,
+            self.books[cid] = {'id': cid, 'quests': quests, 'gold': purse['gold'] if purse else 0,
                                'xp': {s: xp.get(s, 0.0) for s in SKILLS}, 'news': 0, 'notes': [], 'unsaved': False,
-                               'page': {}, 'slain': set()}
+                               'page': {}, 'slain': set(), 'clocks': {}}
         return self.books[cid]
 
     def close(self, cid):
@@ -137,37 +148,58 @@ class Quests:
 
     # -- moving through a quest -----------------------------------------------------------
 
-    def _advance(self, cid, q, pay=None):
-        """On to the next stage, or the end. False if it already happened."""
+    def _advance(self, cid, q, pay=None, to=None):
+        """On to the next stage, or to this one, or the end. False if it already happened."""
         b, pay = self.open(cid), pay or {}
         stage = b['quests'][q['id']][0]
-        last = stage + 1 >= len(q['stages'])
+        then = stage + 1 if to is None else to
+        last = then >= len(q['stages'])
         gold = int(pay.get('gold', 0))
         xp = {s: v + pay.get('skills', {}).get(s, 0) for s, v in b['xp'].items()}
         with self.store._lock, self.store.db as db:
             moved = db.execute('UPDATE quest_progress SET stage=?,count=0,done=? '
                                'WHERE character_id=? AND quest=? AND stage=? AND done=0',
-                               (stage if last else stage + 1, int(last), cid, q['id'], stage)).rowcount
+                               (stage if last else then, int(last), cid, q['id'], stage)).rowcount
             if moved != 1:
                 return False
             if gold:
                 db.execute('INSERT INTO purses VALUES(?,?) ON CONFLICT(character_id) DO UPDATE SET gold=gold+?',
                            (cid, gold, gold))
             self._write_skills(db, cid, xp)
-        b['quests'][q['id']] = [stage if last else stage + 1, 0, int(last)]
+        b['quests'][q['id']] = [stage if last else then, 0, int(last)]
         b['gold'] += gold
         ups = [f'{s} is now {level(xp[s])}' for s in SKILLS if level(xp[s]) > level(b['xp'][s])]
         b['xp'], b['unsaved'] = xp, False
-        self._tell(b, *([f"Quest complete: {q['name']}"] if last else [self._goal(q['stages'][stage + 1], 0)]),
+        self._tell(b, *([f"Quest complete: {q['name']}"] if last else [self._goal(q['stages'][then], 0)]),
                    *([f'+{gold} gold'] if gold else []), *ups)
         if pay.get('items') and self.reward:
             self.reward(cid, pay['items'])
+        self._gathered(cid)
         return True
+
+    def _gathered(self, cid):
+        """Stages that wait for other quests to be finished."""
+        done = self.open(cid)['quests']
+        for q, s, _ in self._active(cid, None, 'gather'):
+            if all(done.get(k, [0, 0, 0])[2] for k in s['from']):
+                self._advance(cid, q)
+
+    def waited(self, cid, world, pos, now):
+        """Stages that only take time, counted from when the player is there."""
+        clocks = self.open(cid)['clocks']
+        for q, s, _ in self._active(cid, world, 'wait'):
+            key = (q['id'], self.open(cid)['quests'][q['id']][0])
+            if key not in clocks:
+                if math.dist([v / 10 for v in pos], s['at']) < s.get('radius', 12):
+                    clocks[key] = now + s.get('seconds', 10)
+            elif now >= clocks[key]:
+                del clocks[key]
+                self._advance(cid, q)
 
     def _active(self, cid, world, kind):
         for qid, (stage, count, done) in list(self.open(cid)['quests'].items()):
             q = self.quests[qid]
-            if not done and q['world'] == world and q['stages'][stage]['kind'] == kind:
+            if not done and world in (None, q['world']) and q['stages'][stage]['kind'] == kind:
                 yield q, q['stages'][stage], count
 
     def moved(self, cid, world, x, y, z):
@@ -182,8 +214,14 @@ class Quests:
         """The stage in words. Of several things to do, those still to be done."""
         if s['kind'] != 'use':
             return s['text']
-        left = [t['text'] for i, t in enumerate(s['things']) if not count >> i & 1 and t.get('text')]
+        left = [t['text'] for i, t in Quests._left(s, count) if t.get('text')]
         return '\n'.join(dict.fromkeys(left)) or s['text']
+
+    @staticmethod
+    def _left(s, count):
+        """The things of a stage that can be done now."""
+        return [(i, t) for i, t in enumerate(s['things'])
+                if not count >> i & 1 and ('after' not in t or count >> t['after'] & 1)]
 
     def _count(self, cid, q, count):
         with self.store._lock, self.store.db as db:
@@ -193,25 +231,38 @@ class Quests:
     def touch(self, cid, world, quest, index, near):
         """Do what a stage asks at one of its things. near(at) says whether the player is there. False: nothing of the kind."""
         for q, s, done in self._active(cid, world, 'use'):
-            if q['id'] != quest or not 0 <= index < len(s['things']) or done >> index & 1 or not near(s['things'][index]['at']):
+            if q['id'] != quest or not 0 <= index < len(s['things']) or index not in dict(self._left(s, done)) or not near(s['things'][index]['at']):
                 continue
-            done |= 1 << index
-            if done == (1 << len(s['things'])) - 1:
-                return self._advance(cid, q)
-            self._count(cid, q, done)
-            self._tell(self.open(cid), self._goal(s, done))
-            return True
+            if any(w['thing'] == index for w in s.get('who', {}).values()):
+                continue        # this one wants to be spoken to
+            return self._tick_off(cid, q, s, done, index)
         return False
+
+    def _tick_off(self, cid, q, s, done, index):
+        done |= 1 << index
+        if done == (1 << len(s['things'])) - 1:
+            return self._advance(cid, q)
+        self._count(cid, q, done)
+        self._tell(self.open(cid), self._goal(s, done))
+        return True
 
     def sees(self, cid, when):
         """Whether somebody who only stands here during part of a quest is there for this player.
+        A list is any of several such parts, {"all": [...]} every one of them.
         when: {"quest", "from": stage, "to": stage, "thing": n}; stage -1 is before the quest and 99 after it, and
-        with "thing" they come out at the first stage as soon as that thing has been dealt with."""
+        with "thing" they come out at the first stage as soon as that thing has been dealt with;
+        with "until" they leave at the last one as soon as that thing has."""
         if not when:
             return True
+        if isinstance(when, list):
+            return any(self.sees(cid, w) for w in when)
+        if 'all' in when:
+            return all(self.sees(cid, w) for w in when['all'])
         stage, count, done = self.open(cid)['quests'].get(when['quest'], [-1, 0, 0])
         stage = 99 if done else stage
         if stage == when.get('from', -1) and 'thing' in when and not count >> when['thing'] & 1:
+            return False
+        if stage == when.get('to', 99) and 'until' in when and count >> when['until'] & 1:
             return False
         return when.get('from', -1) <= stage <= when.get('to', 99)
 
@@ -245,20 +296,53 @@ class Quests:
             self._tell(b, f"{s['text']} ({count}/{s['count']})")
 
     def _open_to(self, b, q):
-        return q['id'] not in b['quests'] and (not q.get('needs') or b['quests'].get(q['needs'], [0, 0, 0])[2])
+        return (q['id'] not in b['quests'] and not any(k in b['quests'] for k in q.get('bars', ()))
+                and self._ready(b, q.get('needs')) and self.sees(b['id'], q.get('when')))
+
+    @staticmethod
+    def _ready(b, needs):
+        needs = needs['any'] if isinstance(needs, dict) else [needs] if needs else []
+        return not needs or any(b['quests'].get(k, [0, 0, 0])[2] for k in needs)
+
+    def _giving(self, b, world):
+        """(quest, person, what they say) for every offer open to this player."""
+        for q in self.quests.values():
+            if q['world'] == world and self._open_to(b, q) and ('found' not in q or self._found(b, q, world)):
+                if q['giver']:
+                    yield q, q['giver'], q
+                for who, w in q.get('givers', {}).items():
+                    if self._ready(b, w.get('needs')):
+                        yield q, who, w
+
+    def _speakers(self, cid, world):
+        """(quest, person, what they say, what agreeing does) for everybody a quest sends one to now."""
+        b = self.open(cid)
+        for q, s, _ in self._active(cid, world, 'talk'):
+            for who, w in s['who'].items():
+                yield q, who, w, lambda q=q, w=w: self._advance(cid, q, w)
+        for q, s, done in self._active(cid, world, 'use'):
+            for who, w in s.get('who', {}).items():
+                if w['thing'] in dict(self._left(s, done)):
+                    yield q, who, w, lambda q=q, s=s, done=done, w=w: self._tick_off(cid, q, s, done, w['thing'])
+        for q, s, _ in self._active(cid, world, 'gather'):
+            for who, w in s.get('early', {}).items():
+                yield q, who, w, lambda q=q, w=w: self._advance(cid, q, w, len(q['stages']) - 1)
+        for qid, (stage, _, done) in list(b['quests'].items()):
+            q = self.quests[qid]
+            if q.get('ahead') and not done and q['world'] == world and stage + 1 < len(q['stages']):
+                for who, w in q['stages'][-1]['who'].items():
+                    yield q, who, w, lambda q=q, w=w: self._advance(cid, q, w, len(q['stages']))
 
     def _topic(self, cid, world, name):
         """What this person has to say about a quest: (key, pages, what agreeing to the last page does, words after it)"""
         b = self.open(cid)
-        for q, s, _ in self._active(cid, world, 'talk'):
-            if name in s['who']:
-                w = s['who'][name]
+        for q, who, w, do in self._speakers(cid, world):
+            if who == name:
                 return ((q['id'], b['quests'][q['id']][0]), w.get('pages') or [[w['text'], w.get('button', 'Continue')]],
-                        lambda: self._advance(cid, q, w), w.get('thanks', ''))
-        for q in self.quests.values():
-            if q['world'] == world and q['giver'] == name and self._open_to(b, q) and (
-                    'found' not in q or self._found(b, q, world)):
-                return ((q['id'], -1), q.get('pages') or [[q['offer'], q.get('button', 'Accept')]],
+                        do, w.get('thanks', ''))
+        for q, who, w in self._giving(b, world):
+            if who == name:
+                return ((q['id'], -1), w.get('pages') or [[w['offer'], w.get('button', 'Accept')]],
                         lambda: self._accept(cid, q), q['accepted'])
         return None
 
@@ -268,6 +352,7 @@ class Quests:
             db.execute('INSERT OR IGNORE INTO quest_progress VALUES(?,?,0,0,0)', (cid, q['id']))
         b['quests'][q['id']] = [0, 0, 0]
         self._tell(b, f"New quest: {q['name']}", self._goal(q['stages'][0], 0))
+        self._gathered(cid)
         return True
 
     def talk(self, cid, world, name, agree):
@@ -310,16 +395,19 @@ class Quests:
                     callers |= set(s['who'])
                     spots = [(p[0][0], p[0][2]) for n in s['who'] if (p := people.get(n))]
                 elif s['kind'] == 'use':
-                    left = [(i, t) for i, t in enumerate(s['things']) if not count >> i & 1]
+                    left = self._left(s, count)
+                    talkers = {w['thing'] for w in s.get('who', {}).values()}
                     spots = [(int(t['at'][0] * 10), int(t['at'][2] * 10)) for _, t in left]
-                    things += [(qid, i, t['name'], t['verb'], tuple(int(v * 10) for v in t['at']), t.get('look', '')) for i, t in left]
+                    things += [(qid, i, t['name'], t['verb'], tuple(int(v * 10) for v in t['at']), t.get('look', '')) for i, t in left if i not in talkers]
                 elif s.get('at') or s.get('near'):
                     at = s.get('at') or s['near']
+                    at = at[::2] if len(at) == 3 else at
                     spots = [(int(at[0] * 10), int(at[1] * 10))]
             quests.append({'id': qid, 'stage': stage, 'mask': count if s['kind'] == 'use' else 0,
                            'name': q['name'], 'text': '' if done else self._goal(s, count), 'count': count if s['kind'] == 'kill' else 0,
                            'need': s.get('count', 0) if s['kind'] == 'kill' else 0, 'done': done, 'spots': spots})
-        callers |= {q['giver'] for q in self.quests.values() if q['world'] == world and self._open_to(b, q)}
+        callers |= {who for q, who, _, _ in self._speakers(cid, world) if not q.get('ahead')}
+        callers |= {who for _, who, _ in self._giving(b, world)}
         things += [(q['id'], FOUND, q['found']['name'], q['found']['verb'], tuple(int(v * 10) for v in q['found']['at']), '')
                    for q in self.quests.values() if self._found(b, q, world)]
         notes, b['notes'] = b['notes'], []

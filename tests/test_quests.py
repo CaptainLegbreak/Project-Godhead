@@ -267,5 +267,141 @@ class QuestE2E(unittest.TestCase):
             c.close()
 
 
+class StoryTest(unittest.TestCase):
+    """What the main story of an island needs beyond taking, killing and talking."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = eso_accounts.AccountStore(os.path.join(self.tmp.name, 'db'))
+        self.cid = self.store.create_character(self.store.create_account('A'), 'A', 'Nord', 'Sorcerer',
+                                               'Ebonheart Pact')
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.store.close)
+
+    def quest(self, qid, stages, **more):
+        return {**dict(id=qid, name=qid, world=5, giver='Captain', offer='Help?', accepted='', waiting='', after='',
+                       stages=stages), **more}
+
+    def book(self, *quests):
+        self.q = eq.Quests(self.store, {q['id']: q for q in quests})
+        return self.q
+
+    def stage(self, qid):
+        return self.q.open(self.cid)['quests'].get(qid)
+
+    def say(self, name, times=1):
+        for _ in range(times):
+            out = self.q.talk(self.cid, 5, name, True)
+        return out
+
+    def test_several_people_offer_one_quest_in_their_own_words(self):
+        end = [{'kind': 'visit', 'text': 'Go', 'at': [30, 20]}]
+        q = self.book(self.quest('a', end, giver='Hunter'), self.quest('b', end, giver='Farmer'), self.quest(
+            'c', end, needs={'any': ['a', 'b']}, givers={'Hunter': {'offer': 'From me', 'needs': 'a'},
+                                                         'Farmer': {'offer': 'Or me', 'needs': 'b'}}),
+            self.quest('first', end, giver='Captain', bars=['a', 'b']))
+        self.assertEqual(set(q.view(self.cid, 5, {})['callers']), {'Hunter', 'Farmer', 'Captain'})
+        self.say('Hunter')
+        self.assertEqual(set(q.view(self.cid, 5, {})['callers']), {'Farmer'})       # the first is barred now
+        q.moved(self.cid, 5, 300, 0, 200)
+        self.assertEqual(set(q.view(self.cid, 5, {})['callers']), {'Farmer', 'Hunter', 'Captain'})
+        self.assertEqual(q.talk(self.cid, 5, 'Hunter', False), ('From me', 'Accept'))
+        self.assertEqual(q.talk(self.cid, 5, 'Farmer', False), ('Help?', 'Accept'))
+        self.say('Hunter')
+        self.assertEqual(self.stage('c'), [0, 0, 0])
+        self.assertEqual(self.stage('first'), None)
+
+    def test_the_last_people_can_end_it_early(self):
+        self.book(self.quest('a', [{'kind': 'talk', 'text': 'Ask', 'who': {'Captain': {'text': 'x'}}},
+                                   {'kind': 'talk', 'text': 'Find', 'who': {'Hunter': {'text': 'Good', 'gold': 7}}}],
+                             ahead=True))
+        self.say('Captain')
+        self.assertEqual(self.stage('a'), [0, 0, 0])
+        self.say('Hunter')
+        self.assertEqual(self.stage('a')[2], 1)
+        self.assertEqual(self.q.open(self.cid)['gold'], 7)
+
+    def test_gathering_waits_for_other_quests_or_a_word(self):
+        side = [{'kind': 'visit', 'text': 'Go', 'at': [30, 20]}]
+        gather = self.quest('g', [{'kind': 'gather', 'text': 'Find them', 'from': ['a'],
+                                   'early': {'Captain': {'text': 'Leave them?', 'button': 'Yes'}}},
+                                  {'kind': 'talk', 'text': 'All here', 'who': {'Captain': {'text': 'Good'}}},
+                                  {'kind': 'talk', 'text': 'End', 'who': {'Captain': {'text': 'Off we go'}}}])
+        self.book(self.quest('a', side, giver='Hunter'), gather)
+        self.say('Captain')
+        self.assertEqual(self.stage('g'), [0, 0, 0])
+        self.say('Hunter')
+        self.q.moved(self.cid, 5, 300, 0, 200)
+        self.assertEqual(self.stage('g'), [1, 0, 0])
+        self.store.db.execute('DELETE FROM quest_progress')
+        self.book(self.quest('a', side, giver='Hunter'), gather)
+        self.say('Captain')
+        self.assertEqual(self.say('Captain'), ('Off we go', 'Continue'))
+        self.assertEqual(self.stage('g'), [2, 0, 0])
+
+    def test_fires_first_then_the_people_behind_them(self):
+        near = lambda at: True
+        self.book(self.quest('a', [{'kind': 'use', 'text': 'Save them', 'things': [
+            {'name': 'Fire', 'verb': 'Douse', 'at': [1, 2, 3], 'text': 'Put it out'},
+            {'name': '', 'verb': '', 'at': [2, 2, 3], 'text': 'Save her', 'after': 0},
+            {'name': '', 'verb': '', 'at': [9, 2, 3], 'text': 'Save him'}],
+            'who': {'Her': {'thing': 1, 'text': 'Run!'}, 'Him': {'thing': 2, 'text': 'Run too!'}}}]))
+        self.say('Captain')
+        v = self.q.view(self.cid, 5, {})
+        self.assertEqual((v['callers'], [t[2] for t in v['things']]), (['Him'], ['Fire']))
+        self.assertEqual(v['quests'][0]['text'], 'Put it out\nSave him')
+        self.assertIsNone(self.q.talk(self.cid, 5, 'Her', True))
+        self.assertFalse(self.q.touch(self.cid, 5, 'a', 1, near))
+        self.assertFalse(self.q.touch(self.cid, 5, 'a', 2, near))       # he wants to be spoken to
+        self.assertTrue(self.q.touch(self.cid, 5, 'a', 0, near))
+        self.say('Her')
+        self.assertEqual(self.stage('a'), [0, 3, 0])
+        self.assertTrue(self.q.sees(self.cid, {'quest': 'a', 'to': 0, 'until': 2}))
+        self.assertFalse(self.q.sees(self.cid, {'quest': 'a', 'to': 0, 'until': 1}))
+        self.assertTrue(self.q.sees(self.cid, [{'quest': 'b', 'from': 0}, {'all': [{'quest': 'a', 'from': 0}, None]}]))
+        self.assertFalse(self.q.sees(self.cid, {'all': [{'quest': 'b', 'from': 0}, {'quest': 'a', 'from': 0}]}))
+        self.say('Him')
+        self.assertEqual(self.stage('a')[2], 1)
+
+    def test_waiting_starts_when_one_is_there(self):
+        self.book(self.quest('a', [{'kind': 'wait', 'text': 'Wait', 'at': [10, 0, 10], 'radius': 3, 'seconds': 5}]))
+        self.say('Captain')
+        for t, x, done in ((0, 900, 0), (90, 900, 0), (100, 100, 0), (104, 100, 0), (105, 900, 1)):
+            self.q.waited(self.cid, 5, (x, 0, 100), t)
+            self.assertEqual(self.stage('a')[2], done, t)
+
+    def test_an_offer_can_belong_to_a_part_of_the_story(self):
+        go = [{'kind': 'visit', 'text': 'Go', 'at': [30, 20]}]
+        self.book(self.quest('war', go), self.quest('hens', go, giver='Farmer', when={'quest': 'war', 'to': -1}))
+        self.assertIn('Farmer', self.q.view(self.cid, 5, {})['callers'])
+        self.say('Captain')
+        self.assertNotIn('Farmer', self.q.view(self.cid, 5, {})['callers'])
+
+
+class PhaseTest(unittest.TestCase):
+    def test_creatures_come_and_go_with_the_story(self):
+        import eso_creatures as ec
+        at = {'quest': 'war', 'from': 0}
+        sim = ec.Sim([dict(WOLF, when=at), dict(WOLF, hostile=False, when=at, route=[[34, 20], [36, 20]], once=True,
+                                                stroll=5), dict(WOLF, hostile=False)])
+        soldier, runner, wolf = sim.creatures.values()
+        war = [False]
+        sees = lambda pid, when: war[0]
+        sim.phase({1: None}, sees)
+        self.assertEqual([c.state == ec.DEAD for c in sim.creatures.values()], [True, True, False])
+        war[0] = True
+        sim.phase({1: None}, sees)
+        self.assertEqual((soldier.state, soldier.y), (ec.IDLE, soldier.home[1]))
+        for i in range(400):
+            sim.tick(0.1, i / 10, {})
+            sim.phase({1: None}, sees)
+        self.assertTrue(runner.away and runner.state == ec.DEAD)        # it ran once and is gone
+        self.assertNotEqual(soldier.state, ec.DEAD)
+        war[0] = False
+        sim.phase({1: None}, sees)
+        self.assertEqual(soldier.state, ec.DEAD)
+        self.assertFalse(runner.away)
+
+
 if __name__ == '__main__':
     unittest.main()

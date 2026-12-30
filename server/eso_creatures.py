@@ -129,6 +129,7 @@ class Creature:
         self.path, self.repath = [], 0.0
         self.nav = None         # the walk grid it is on, chosen by the Sim
         self.by = set()         # players who hit it in this fight
+        self.when, self.once, self.away = spec.get('when'), bool(spec.get('once')), False    # see Sim.phase
         self.called = spec.get('called')    # {quest, stage}: comes only for a player at that point of a quest
         self.fooled = spec.get('fooled')    # part of a quest during which a player in disguise is taken for a friend
         self.kin = str(spec.get('kin', self.type))
@@ -176,7 +177,7 @@ class Sim:
         self.fooled = lambda c, pid: False  # set by the caller: does this creature take the player for a friend?
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
         for c in self.creatures.values():
-            if c.called:
+            if c.called or c.when:
                 self._hide(c)
         for c in self.creatures.values():
             low = below.cell(c.x, c.z, 8) if below and below.cells else None
@@ -255,6 +256,22 @@ class Sim:
             if c.called and 'by' not in c.called and c.timer == math.inf and any(
                     self.gap(c, p[0], p[2]) < CALLED_FROM and wanted(i, c.called) for i, p in who.items()):
                 self._rise(c)
+
+    def phase(self, who, sees):
+        """Creatures that are only here during part of a quest: here as long as one of these players is that far.
+        One with "once" walks its route a single time and is gone until the part begins again."""
+        for c in self.creatures.values():
+            if not c.when:
+                continue
+            hidden = c.state == DEAD and c.timer == math.inf
+            if not any(sees(i, c.when) for i in who):
+                c.away = False
+                if not hidden:
+                    self._hide(c)
+            elif hidden and not c.away:
+                self._rise(c)
+                if c.once:
+                    c.timer = self.rng.uniform(0, 5)
 
     def _enter(self, c, state, timer=0.0):
         c.state, c.timer, c.path, c.repath = state, timer, [], 0.0
@@ -416,9 +433,12 @@ class Sim:
             self._give_up(c)
 
     def _stroll(self, c):
-        if c.route:
+        if c.once and c.leg == len(c.route):
+            c.away = True
+            self._hide(c)
+        elif c.route:
             x, z = c.route[c.leg]
-            c.leg = (c.leg + 1) % len(c.route)
+            c.leg = c.leg + 1 if c.once else (c.leg + 1) % len(c.route)
             c.goal = (x, c.y, z)
             self._enter(c, WALK, 120)
         elif c.roam:
@@ -490,7 +510,7 @@ class Sim:
             elif c.state == WALK:
                 if (self.gap(c, c.goal[0], c.goal[2]) < 6 or c.timer <= 0
                         or not self._travel(c, c.goal[0], c.goal[2], c.stroll, dt, now)):
-                    self._enter(c, IDLE, self.rng.uniform(3, 9))
+                    self._enter(c, IDLE, 0 if c.once else self.rng.uniform(3, 9))
             elif c.timer <= 0:
                 self._stroll(c)
         return hits
