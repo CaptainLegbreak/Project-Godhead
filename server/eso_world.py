@@ -3,6 +3,7 @@
 Coordinates are signed integer test units. This is an original research protocol,
 not a claim about ESO's retail world format or coordinate system.
 """
+import glob
 import json
 import os
 import secrets
@@ -13,6 +14,9 @@ import eso_accounts
 import eso_creatures
 import eso_items
 import eso_quests
+
+
+TOUCH_REACH = 40      # 0.1 m
 
 
 class WorldError(ValueError):
@@ -163,7 +167,8 @@ class World:
         self.data_dir, self.content_dir = data_dir, content_dir
         self.log = log
         self.quests = eso_quests.Quests(store, eso_quests.load(
-            os.path.join(content_dir, 'quests.json') if content_dir else None))
+            os.path.join(content_dir, 'quests.json') if content_dir else None,
+            *(sorted(glob.glob(os.path.join(data_dir, '*', 'quests.json'))) if data_dir else ())))
         self.items = eso_items.load(os.path.join(content_dir, 'items.json') if content_dir else None)
         self.bags = eso_items.Bags(store, self.quests, self.items)
         self.traders = {}     # world number -> {name: [items for sale]}
@@ -255,10 +260,18 @@ class World:
 
     @staticmethod
     def _people(place):
-        """Where everybody who can be spoken to stands."""
+        """Where everybody who can be spoken to stands, and during which part of a quest."""
         out = {}
         for n in place.get('npcs', []):
-            out.setdefault(n['name'], []).append(tuple(int(v * 10) for v in n['pos']))
+            out.setdefault(n['name'], []).append((tuple(int(v * 10) for v in n['pos']), n.get('when')))
+        return out
+
+    def _around(self, arena, cid):
+        """{name: [positions]} of the people this player sees."""
+        out = {n: at for n, spots in self.people[arena.number].items()
+               if (at := [p for p, when in spots if self.quests.sees(cid, when)])}
+        for n, at in self.quests.lying(cid, arena.number).items():
+            out[n] = out.get(n, []) + at
         return out
 
     def _settle(self, arena):
@@ -275,17 +288,19 @@ class World:
                     gold, items = eso_items.roll(self.items['loot'].get(kin, {}), arena.sim.rng)
                     if gold or items:       # everybody who fought it finds their own
                         arena.spoils[cid, creature] = [gold, items]
+        arena.sim.call({cid: p['pos'] for cid, p in arena.players.items() if p['back'] is None},
+                       lambda cid, on: self.quests.at_stage(cid, on['quest'], on['stage']))
         arena.sim.levels = {cid: self.quests.levels(cid) for cid in arena.players}
 
     def talk(self, session, name, agree):
         """(text or None, reply label)"""
         with self.lock:
             arena, cid = self._in(session)
-            self._beside(arena, arena.players[cid], name)
+            self._beside(arena, cid, name)
             return self.quests.talk(cid, arena.number, name, agree) or (None, '')
 
-    def _beside(self, arena, me, name):
-        spots = self.people[arena.number].get(name, [])
+    def _beside(self, arena, cid, name):
+        me, spots = arena.players[cid], self._around(arena, cid).get(name, [])
         if me['back'] is not None or not any(
                 eso_items.apart(me['pos'], p) < eso_quests.TALK_RANGE for p in spots):
             raise WorldError('nobody by that name is near')
@@ -312,7 +327,7 @@ class World:
                 raise WorldError('you are down')
             act = {'loot': self._loot, 'pick': self._pick, 'opened': self._opened, 'broke': self._broke,
                    'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
-                   'buy': self._buy}.get(verb)
+                   'buy': self._buy, 'touch': self._touch}.get(verb)
             if act is None:
                 raise WorldError('unknown deed')
             if item and item not in self.items['items']:
@@ -339,6 +354,13 @@ class World:
         if not found:
             raise WorldError('nothing to take here')
         return '', found, 0, 0
+
+    def _touch(self, arena, cid, me, now, number, item, who):
+        """Take, open, burn or use one of the things a quest asks about. who: the quest."""
+        near = lambda at: eso_items.apart(me['pos'], [v * 10 for v in at]) < TOUCH_REACH
+        if now < me['held'] or not self.quests.touch(cid, arena.number, who, number, near):
+            raise WorldError('nothing to do here')
+        return '', number, 0, 0
 
     def _force_chance(self, cid, lock):
         return min(100, lock['force'] + int(0.7 * self.quests.levels(cid)['Lockpicking'])) if lock['force'] else 0
@@ -403,18 +425,18 @@ class World:
         self.bags.tell(cid)
         return d['name'], int(eso_items.POTION_REST), 0, 0
 
-    def _trader(self, arena, me, who):
+    def _trader(self, arena, cid, who):
         if who not in self.traders[arena.number]:
             raise WorldError('nobody here trades by that name')
-        self._beside(arena, me, who)
+        self._beside(arena, cid, who)
         return self.traders[arena.number][who]
 
     def _sell(self, arena, cid, me, now, number, item, who):
-        self._trader(arena, me, who)
+        self._trader(arena, cid, who)
         return '', self.bags.sell(cid, item, number), 0, 0
 
     def _buy(self, arena, cid, me, now, number, item, who):
-        if item not in self._trader(arena, me, who):
+        if item not in self._trader(arena, cid, who):
             raise WorldError('not for sale here')
         self.bags.buy(cid, item, number)
         return '', number, 0, 0
@@ -423,7 +445,7 @@ class World:
         with self.lock:
             arena, cid = self._in(session)
             bag = self.bags.view(cid)
-            return dict(self.quests.view(cid, arena.number, self.people[arena.number]), bag=bag,
+            return dict(self.quests.view(cid, arena.number, self._around(arena, cid)), bag=bag,
                         room=(eso_items.slots(self.bags.open(cid)), eso_items.SLOTS))
 
     def _exit(self, session):

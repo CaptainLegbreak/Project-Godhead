@@ -33,6 +33,7 @@ REEL, CALM = 2.0, 4.0     # seconds stunned; seconds it ignores players after gi
 OPEN, STEADY = 7.0, 15.0  # seconds Off Balance, then seconds it cannot be again
 HEAVY, PUNISH = 2.0, 1.7  # a full heavy attack; the same on an Off Balance creature, on top
 RESPAWN = 30.0
+HIDDEN, CALLED_FROM = 1000, 400       # 0.1 m: how far below the ground, and from how near
 
 
 class Nav:
@@ -122,6 +123,7 @@ class Creature:
         self.target, self.seq, self.hit_done = 0, 0, True
         self.path, self.repath = [], 0.0
         self.by = set()         # players who hit it in this fight
+        self.called = spec.get('called')    # {quest, stage}: comes only for a player at that point of a quest
         self.kin = str(spec.get('kin', self.type))
         self.run = float(spec.get('run', RUN / 10)) * 10
         self.stroll = float(spec.get('stroll', STROLL / 10)) * 10
@@ -161,6 +163,9 @@ class Sim:
         self.blocked = []                   # players who stopped a hit, once per hit, for the caller to take
         self.uses, self.fallen = [], []     # (player, skill, amount) and (kin, players who hit it, creature), for the caller to take
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
+        for c in self.creatures.values():
+            if c.called:
+                self._hide(c)
         for c in self.creatures.values():
             cell = self.nav.cell(c.x, c.z, 8)
             if self.nav.cells and cell:
@@ -211,6 +216,24 @@ class Sim:
                 break
         c.y = self.nav.height(c.x, c.z, c.y)
         return True
+
+    def _rise(self, c):
+        c.hp, (c.x, c.y, c.z) = c.max_hp, c.home
+        c.target, c.leg, c.off, c.steady = 0, 0, 0.0, 0.0
+        c.by.clear()
+        self._enter(c, IDLE, 3)
+
+    def _hide(self, c):
+        """Out of the world until it is called."""
+        self._enter(c, DEAD, math.inf)
+        c.y = c.home[1] - HIDDEN
+
+    def call(self, who, wanted):
+        """Bring in the creatures that wait for something, near these players {id: position}. wanted(player, called) decides."""
+        for c in self.creatures.values():
+            if c.called and c.timer == math.inf and any(
+                    self.gap(c, p[0], p[2]) < CALLED_FROM and wanted(i, c.called) for i, p in who.items()):
+                self._rise(c)
 
     def _enter(self, c, state, timer=0.0):
         c.state, c.timer, c.path, c.repath = state, timer, [], 0.0
@@ -361,11 +384,10 @@ class Sim:
         for c in self.creatures.values():
             c.timer -= dt
             if c.state == DEAD:
-                if c.timer <= 0:
-                    c.hp, (c.x, c.y, c.z) = c.max_hp, c.home
-                    c.target, c.leg, c.off, c.steady = 0, 0, 0.0, 0.0
-                    c.by.clear()
-                    self._enter(c, IDLE, 3)
+                if c.timer <= 0 and c.called:
+                    self._hide(c)
+                elif c.timer <= 0:
+                    self._rise(c)
                 continue
             t = players.get(c.target)
             if c.hostile and c.state in (IDLE, WALK) and now >= c.calm:

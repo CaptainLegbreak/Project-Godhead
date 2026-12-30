@@ -48,6 +48,22 @@ class SimTest(unittest.TestCase):
         self.assertEqual(self.run_sim(sim, {7: (210, 50, 200)}, 5), [])
         self.assertEqual(sim.strike(1, 7, (205, 50, 200), 20), 0)
 
+    def test_a_called_creature_waits_out_of_reach_until_wanted(self):
+        sim = ec.Sim([dict(WOLF, called={'quest': 'q', 'stage': 2})], rng=random.Random(1))
+        c, near = sim.creatures[1], {7: (240, 50, 200)}
+        self.assertEqual((self.run_sim(sim, near, 60), c.state, sim.strike(1, 7, near[7], 20)), ([], ec.DEAD, 0))
+        sim.call(near, lambda who, on: False)
+        sim.call({7: (2000, 50, 200)}, lambda who, on: True)
+        self.assertEqual(c.state, ec.DEAD)
+        sim.call(near, lambda who, on: (who, on['stage']) == (7, 2))
+        self.assertEqual((c.state, c.hp, c.y), (ec.IDLE, 60, 50.0))
+        self.assertTrue(self.run_sim(sim, near, 6))
+        while c.state != ec.DEAD:
+            sim.strike(1, 7, (c.x + 5, c.y, c.z), 50)
+        self.assertEqual(c.y, 50.0)                                # the body lies there for a while
+        self.run_sim(sim, near, ec.RESPAWN + 1)
+        self.assertEqual((c.state, c.y < 0), (ec.DEAD, True))      # and does not come back by itself
+
     def test_path_goes_around_a_wall(self):
         wall = {(24, z) for z in range(10, 30)}
         nav = grid({(x, z) for x in range(15, 35) for z in range(8, 33)} - wall)

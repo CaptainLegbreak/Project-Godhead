@@ -64,7 +64,7 @@ positions are signed 32-bit, 0.1 m.
 | `0x7009` | `u8` 1 dodge roll, 2 break free | `u8` 1 if there was the stamina for it |
 | `0x7006` | `u8` stance: 1 crouched, 2 blocking, 4 weapon out, 8 sprinting, 16 charging a heavy attack | `u8` 1 |
 | `0x7007` | `u8` 1 to agree with what was just offered, else 0; `str` name of somebody within 8 m | `str` words (empty: nothing special), `str` reply the player may give |
-| `0x7008` | empty | `u32` gold; skills (`str`, `u16` level, `u8` percent); quests (`str` name, `str` step, `u16` count, `u16` needed, `u8` done, spots as `i32` x, z); names worth talking to; news since the last look |
+| `0x7008` | empty | `u32` gold; skills (`str`, `u16` level, `u8` percent); quests (`str` id, `str` name, `str` step, `u8` stage, `u16` bits of the things done, `u16` count, `u16` needed, `u8` done, spots as `i32` x, z); names worth talking to; news since the last look; bag; things a quest asks for here (`str` quest, name, verb, look, `u8` number, `i32` x, y, z; number 255 is a quest to be read) |
 
 One server holds any number of worlds, and each character keeps a position per world. Creatures
 think ten times a second while someone is in their world. The server decides hits, damage, death
@@ -131,10 +131,12 @@ world's creature count and warns when its content or walk grid is missing.
 
 ## Quests, gold and skills
 
-Quests come from `quests.json` in the content folder; `server/eso_quests.py` describes the format. Steps are
-`visit`, `kill` and `talk`; a talk step naming several people is a choice. Everybody who hit a creature gets
+Quests come from `quests.json` in the content folder and from `ESO_WORLD_DATA/N/quests.json` (converted from a player's own files);
+`server/eso_quests.py` describes the format. Steps are `visit`, `kill`, `use` (take, open or burn things, in any order) and `talk`; a talk step naming several people is a choice. Everybody who hit a creature gets
 credit for it. Each step is one database transaction that only succeeds from the step before, so a reward is
 paid once even if the client repeats itself, the connection drops or the server forgets it has paid.
+People may stand somewhere only during part of a quest, for each player separately, and a creature may wait until a player
+reaches a certain step. A quest can also be read off a fallen enemy.
 
 Skills grow by use, up to level 100: Weapons (damage dealt), Blocking (damage met with a raised guard) and
 Stealth (blows from hiding). At 100 they double damage, stop three quarters instead of half, and double the

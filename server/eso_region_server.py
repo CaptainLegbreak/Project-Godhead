@@ -38,7 +38,7 @@ LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
 LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free
 LOCAL_THINGS = 0x700A       # chests and traders of this world
 LOCAL_DEED = 0x700B         # loot, pick a lock, drink, trade: see DEEDS
-DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy')
+DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch')
 
 registry = eso_transport.Registry('region')
 
@@ -212,9 +212,9 @@ def on_journal(session, msg):
         w.u16(level).u8(percent)
     w.u16(len(j['quests']))
     for q in j['quests']:
-        eso_transport.write_str(w, q['name'])
-        eso_transport.write_str(w, q['text'])
-        w.u16(q['count']).u16(q['need']).u8(q['done']).u8(len(q['spots']))
+        for s in (q['id'], q['name'], q['text']):
+            eso_transport.write_str(w, s)
+        w.u8(q['stage']).u16(q['mask']).u16(q['count']).u16(q['need']).u8(q['done']).u8(len(q['spots']))
         for x, z in q['spots']:
             w.buf += struct.pack('>ii', x, z)
     for names in (j['callers'], j['notes']):
@@ -226,6 +226,11 @@ def on_journal(session, msg):
         for s in (item, name, kind, text):
             eso_transport.write_str(w, s)
         w.u16(count).u16(value)
+    w.u16(len(j['things']))
+    for quest, number, name, verb, at, look in j['things']:
+        for s in (quest, name, verb, look):
+            eso_transport.write_str(w, s)
+        w.buf += struct.pack('>Biii', number, *at)
     session.send(msg.stream_id, LOCAL_JOURNAL, w.bytes())
 
 

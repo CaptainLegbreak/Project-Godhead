@@ -11,6 +11,15 @@ Quests come from quests.json in the content folder, written by the operator:
       {"kind": "talk", "text": "...", "who": {
          "Person": {"text": "...", "button": "...", "thanks": "...", "gold": 60, "skills": {"Weapons": 100}}}}]}]}
 
+More kinds of stage and more ways to speak, used by quests converted from ESO's own records (tools/local_quests.py):
+
+      {"kind": "use", "text": "...", "things": [{"name", "verb", "at": [x, y, z], "text", "look"}, ...]}    all of them, in any order
+      "pages": [[text, reply], ...]    in place of "text" and "button" of a person, or beside "offer": the reply to the last page agrees
+      "found": {"name", "verb", "at": [x, y, z], "kin": "..."}    a quest read off a thing or a body instead of given by a person;
+                                       with "kin", only after the player has brought one of those down
+
+Such files sit beside the converted world (ESO_WORLD_DATA/<world>/quests.json) and are read as well.
+
 A talk stage may name several people: that is a choice, and each may pay differently.
 Every step forward is one database transaction that only succeeds from the step before it,
 so a reward cannot be paid twice, whatever the client sends or when the connection drops.
@@ -22,6 +31,7 @@ import os
 SKILLS = ('Weapons', 'Blocking', 'Stealth', 'Lockpicking')
 MAX_LEVEL = 100
 TALK_RANGE = 80      # 0.1 m
+FOUND = 255          # in place of a thing's number: a quest to be read here
 
 
 def level(xp):
@@ -36,11 +46,13 @@ def progress(xp):
     return 0 if n == MAX_LEVEL else int(100 * (xp - low) / (100 * (n + 1)))
 
 
-def load(path):
-    if not path or not os.path.exists(path):
-        return {}
-    with open(path, encoding='utf-8') as f:
-        quests = json.load(f)['quests']
+def load(*paths):
+    """Every quest from these files, by id. Files that are not there are passed over."""
+    quests = []
+    for path in paths:
+        if path and os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                quests += json.load(f)['quests']
     out = {}
     for q in quests:
         for key in ('id', 'name', 'world', 'giver', 'offer', 'accepted', 'waiting', 'after', 'stages'):
@@ -49,7 +61,7 @@ def load(path):
         if q['id'] in out or not q['stages']:
             raise ValueError(f"quest {q['id']!r}: repeated id or no stages")
         for s in q['stages']:
-            if not {'visit': 'at', 'kill': 'kin', 'talk': 'who'}.get(s['kind'], '') in s or 'text' not in s:
+            if not {'visit': 'at', 'kill': 'kin', 'talk': 'who', 'use': 'things'}.get(s['kind'], '') in s or 'text' not in s:
                 raise ValueError(f"quest {q['id']!r}: bad stage {s}")
             for who in s.get('who', {}).values():
                 if set(who.get('skills', {})) - set(SKILLS):
@@ -87,7 +99,8 @@ class Quests:
                 purse = db.execute('SELECT gold FROM purses WHERE character_id=?', (cid,)).fetchone()
                 xp = {r['skill']: r['xp'] for r in db.execute('SELECT skill,xp FROM skills WHERE character_id=?', (cid,))}
             self.books[cid] = {'quests': quests, 'gold': purse['gold'] if purse else 0,
-                               'xp': {s: xp.get(s, 0.0) for s in SKILLS}, 'news': 0, 'notes': [], 'unsaved': False}
+                               'xp': {s: xp.get(s, 0.0) for s in SKILLS}, 'news': 0, 'notes': [], 'unsaved': False,
+                               'page': {}, 'slain': set()}
         return self.books[cid]
 
     def close(self, cid):
@@ -144,7 +157,7 @@ class Quests:
         b['gold'] += gold
         ups = [f'{s} is now {level(xp[s])}' for s in SKILLS if level(xp[s]) > level(b['xp'][s])]
         b['xp'], b['unsaved'] = xp, False
-        self._tell(b, *([f"Quest complete: {q['name']}"] if last else [q['stages'][stage + 1]['text']]),
+        self._tell(b, *([f"Quest complete: {q['name']}"] if last else [self._goal(q['stages'][stage + 1], 0)]),
                    *([f'+{gold} gold'] if gold else []), *ups)
         return True
 
@@ -159,7 +172,63 @@ class Quests:
             if math.hypot(x / 10 - s['at'][0], z / 10 - s['at'][1]) < s.get('radius', 10):
                 self._advance(cid, q)
 
+    @staticmethod
+    def _goal(s, count):
+        """The stage in words. Of several things to do, those still to be done."""
+        if s['kind'] != 'use':
+            return s['text']
+        left = [t['text'] for i, t in enumerate(s['things']) if not count >> i & 1 and t.get('text')]
+        return '\n'.join(dict.fromkeys(left)) or s['text']
+
+    def _count(self, cid, q, count):
+        with self.store._lock, self.store.db as db:
+            db.execute('UPDATE quest_progress SET count=? WHERE character_id=? AND quest=?', (count, cid, q['id']))
+        self.open(cid)['quests'][q['id']][1] = count
+
+    def touch(self, cid, world, quest, index, near):
+        """Do what a stage asks at one of its things. near(at) says whether the player is there. False: nothing of the kind."""
+        for q, s, done in self._active(cid, world, 'use'):
+            if q['id'] != quest or not 0 <= index < len(s['things']) or done >> index & 1 or not near(s['things'][index]['at']):
+                continue
+            done |= 1 << index
+            if done == (1 << len(s['things'])) - 1:
+                return self._advance(cid, q)
+            self._count(cid, q, done)
+            self._tell(self.open(cid), self._goal(s, done))
+            return True
+        return False
+
+    def sees(self, cid, when):
+        """Whether somebody who only stands here during part of a quest is there for this player.
+        when: {"quest", "from": stage, "to": stage, "thing": n}; stage -1 is before the quest and 99 after it, and
+        with "thing" they come out at the first stage as soon as that thing has been dealt with."""
+        if not when:
+            return True
+        stage, count, done = self.open(cid)['quests'].get(when['quest'], [-1, 0, 0])
+        stage = 99 if done else stage
+        if stage == when.get('from', -1) and 'thing' in when and not count >> when['thing'] & 1:
+            return False
+        return when.get('from', -1) <= stage <= when.get('to', 99)
+
+    def at_stage(self, cid, quest, stage):
+        return self.open(cid)['quests'].get(quest, [-1, 0, 0])[::2] == [stage, 0]
+
+    def _found(self, b, q, world):
+        """A quest lying here for the player to find."""
+        f = q.get('found')
+        return bool(f) and q['world'] == world and self._open_to(b, q) and ('kin' not in f or f['kin'] in b['slain'])
+
+    def lying(self, cid, world):
+        """{name: [place in 0.1 m]} of quests one can read off something here."""
+        b = self.open(cid)
+        return {q['found']['name']: [tuple(int(v * 10) for v in q['found']['at'])]
+                for q in self.quests.values() if self._found(b, q, world)}
+
     def killed(self, cid, world, kin):
+        b = self.open(cid)
+        if kin not in b['slain'] and any(q.get('found', {}).get('kin') == kin for q in self.quests.values()):
+            b['slain'].add(kin)
+            b['news'] = (b['news'] + 1) % 256
         for q, s, count in self._active(cid, world, 'kill'):
             if s['kin'] != kin:
                 continue
@@ -167,39 +236,59 @@ class Quests:
             if count >= s.get('count', 1):
                 self._advance(cid, q)
                 continue
-            with self.store._lock, self.store.db as db:
-                db.execute('UPDATE quest_progress SET count=? WHERE character_id=? AND quest=?', (count, cid, q['id']))
-            b = self.open(cid)
-            b['quests'][q['id']][1] = count
+            self._count(cid, q, count)
             self._tell(b, f"{s['text']} ({count}/{s['count']})")
 
     def _open_to(self, b, q):
         return q['id'] not in b['quests'] and (not q.get('needs') or b['quests'].get(q['needs'], [0, 0, 0])[2])
 
-    def talk(self, cid, world, name, agree):
-        """What this person says, and the reply the player may give ('' for none). None: nothing special."""
+    def _topic(self, cid, world, name):
+        """What this person has to say about a quest: (key, pages, what agreeing to the last page does, words after it)"""
         b = self.open(cid)
         for q, s, _ in self._active(cid, world, 'talk'):
             if name in s['who']:
                 w = s['who'][name]
-                if agree and self._advance(cid, q, w):
-                    return w['thanks'], ''
-                return w['text'], w.get('button', 'Continue')
+                return ((q['id'], b['quests'][q['id']][0]), w.get('pages') or [[w['text'], w.get('button', 'Continue')]],
+                        lambda: self._advance(cid, q, w), w.get('thanks', ''))
+        for q in self.quests.values():
+            if q['world'] == world and q['giver'] == name and self._open_to(b, q) and (
+                    'found' not in q or self._found(b, q, world)):
+                return ((q['id'], -1), q.get('pages') or [[q['offer'], q.get('button', 'Accept')]],
+                        lambda: self._accept(cid, q), q['accepted'])
+        return None
+
+    def _accept(self, cid, q):
+        b = self.open(cid)
+        with self.store._lock, self.store.db as db:
+            db.execute('INSERT OR IGNORE INTO quest_progress VALUES(?,?,0,0,0)', (cid, q['id']))
+        b['quests'][q['id']] = [0, 0, 0]
+        self._tell(b, f"New quest: {q['name']}", self._goal(q['stages'][0], 0))
+        return True
+
+    def talk(self, cid, world, name, agree):
+        """What this person says, and the reply the player may give ('' for none). None: nothing special."""
+        b = self.open(cid)
+        topic = self._topic(cid, world, name)
+        if topic:
+            key, pages, do, after = topic
+            page = b['page'].get(name, (None, 0))
+            page = page[1] if page[0] == key else 0
+            if not agree:
+                page = 0
+            elif page + 1 < len(pages):
+                page += 1
+            elif do():
+                b['page'].pop(name, None)
+                follow = None if after else self._topic(cid, world, name)
+                return tuple(follow[1][0]) if follow else (after, '')
+            b['page'][name] = (key, page)
+            return tuple(pages[page])
         here = [q for q in self.quests.values() if q['world'] == world and q['giver'] == name]
         for q in here:
-            if self._open_to(b, q):
-                if not agree:
-                    return q['offer'], q.get('button', 'Accept')
-                with self.store._lock, self.store.db as db:
-                    db.execute('INSERT OR IGNORE INTO quest_progress VALUES(?,?,0,0,0)', (cid, q['id']))
-                b['quests'][q['id']] = [0, 0, 0]
-                self._tell(b, f"New quest: {q['name']}", q['stages'][0]['text'])
-                return q['accepted'], ''
-        for q in here:
-            if q['id'] in b['quests'] and not b['quests'][q['id']][2]:
+            if q['id'] in b['quests'] and not b['quests'][q['id']][2] and q['waiting']:
                 return q['waiting'], ''
         for q in reversed(here):
-            if b['quests'].get(q['id'], [0, 0, 0])[2]:
+            if b['quests'].get(q['id'], [0, 0, 0])[2] and q['after']:
                 return q['after'], ''
         return None
 
@@ -207,7 +296,7 @@ class Quests:
 
     def view(self, cid, world, people):
         """people: {name: [(x, y, z)]} in 0.1 m, to point at whoever is next."""
-        b, quests, callers = self.open(cid), [], set()
+        b, quests, callers, things = self.open(cid), [], set(), []
         for qid, (stage, count, done) in b['quests'].items():
             q, s = self.quests[qid], self.quests[qid]['stages'][stage]
             spots = []
@@ -215,12 +304,19 @@ class Quests:
                 if s['kind'] == 'talk':
                     callers |= set(s['who'])
                     spots = [(p[0][0], p[0][2]) for n in s['who'] if (p := people.get(n))]
+                elif s['kind'] == 'use':
+                    left = [(i, t) for i, t in enumerate(s['things']) if not count >> i & 1]
+                    spots = [(int(t['at'][0] * 10), int(t['at'][2] * 10)) for _, t in left]
+                    things += [(qid, i, t['name'], t['verb'], tuple(int(v * 10) for v in t['at']), t.get('look', '')) for i, t in left]
                 elif s.get('at') or s.get('near'):
                     at = s.get('at') or s['near']
                     spots = [(int(at[0] * 10), int(at[1] * 10))]
-            quests.append({'name': q['name'], 'text': '' if done else s['text'], 'count': count,
+            quests.append({'id': qid, 'stage': stage, 'mask': count if s['kind'] == 'use' else 0,
+                           'name': q['name'], 'text': '' if done else self._goal(s, count), 'count': count if s['kind'] == 'kill' else 0,
                            'need': s.get('count', 0) if s['kind'] == 'kill' else 0, 'done': done, 'spots': spots})
         callers |= {q['giver'] for q in self.quests.values() if q['world'] == world and self._open_to(b, q)}
+        things += [(q['id'], FOUND, q['found']['name'], q['found']['verb'], tuple(int(v * 10) for v in q['found']['at']), '')
+                   for q in self.quests.values() if self._found(b, q, world)]
         notes, b['notes'] = b['notes'], []
         return {'gold': b['gold'], 'skills': [(s, level(v), progress(v)) for s, v in b['xp'].items()],
-                'quests': quests, 'callers': sorted(callers), 'notes': notes}
+                'quests': quests, 'callers': sorted(callers), 'notes': notes, 'things': things}

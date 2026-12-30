@@ -124,6 +124,73 @@ class BookTest(unittest.TestCase):
                 eq.load(p)
 
 
+WEB = {'id': 'w', 'name': 'Webs', 'world': 5, 'giver': 'Scout', 'offer': 'Find them.', 'accepted': '', 'waiting': '', 'after': '',
+       'pages': [['They were taken.', 'What do you need?'], ['Find them.', 'I will.']], 'stages': [
+           {'kind': 'use', 'text': 'Open the cocoons', 'things': [
+               {'name': 'Cocoon', 'verb': 'Open', 'at': [10, 5, 10], 'text': 'Save Ann'},
+               {'name': 'Cocoon', 'verb': 'Open', 'at': [50, 5, 10], 'text': 'Save Bo', 'look': 'cocoon'}]},
+           {'kind': 'talk', 'text': 'Talk to Ann', 'who': {'Ann': {'pages': [['One.', 'And?'], ['Two.', 'Go on.']]}}},
+           {'kind': 'talk', 'text': 'Talk to Ann', 'who': {'Ann': {'text': 'Done.', 'button': 'Complete', 'gold': 7}}}]}
+NOTE = dict(WEB, id='n', name='Note', giver='Bandit', pages=[['Orders.', 'Stop them.']], stages=WEB['stages'][:1],
+            found={'name': 'Bandit', 'verb': 'Search', 'at': [30, 5, 30], 'kin': 'chief'})
+
+
+class ConvertedQuestTest(unittest.TestCase):
+    """What quests taken from ESO's records need beyond our own."""
+    def setUp(self):
+        BookTest.setUp(self)
+        self.q = eq.Quests(self.store, {'w': WEB, 'n': NOTE})
+
+    tearDown = BookTest.tearDown
+
+    def say(self, who, agree=True):
+        return self.q.talk(self.cid, 5, who, agree)
+
+    def test_pages_are_agreed_to_one_by_one(self):
+        self.assertEqual(self.say('Scout', False), ('They were taken.', 'What do you need?'))
+        self.assertEqual(self.say('Scout'), ('Find them.', 'I will.'))
+        self.assertEqual(self.say('Scout', False), ('They were taken.', 'What do you need?'))   # walked off and came back
+        self.say('Scout')
+        self.assertEqual(self.q.open(self.cid)['quests'], {})
+        self.assertEqual(self.say('Scout'), ('', ''))
+        self.assertEqual(self.q.open(self.cid)['quests']['w'], [0, 0, 0])
+        self.assertIsNone(self.say('Scout', False))
+
+    def test_things_in_any_order_each_once_and_people_appear(self):
+        near, far = (lambda at: True), (lambda at: False)
+        when = {'quest': 'w', 'from': 0, 'thing': 1}
+        self.assertFalse(self.q.touch(self.cid, 5, 'w', 0, near))
+        self.say('Scout'), self.say('Scout')
+        self.assertFalse(self.q.touch(self.cid, 5, 'w', 1, far))
+        self.assertFalse(self.q.sees(self.cid, when))
+        self.assertTrue(self.q.touch(self.cid, 5, 'w', 1, near))
+        self.assertTrue(self.q.sees(self.cid, when))
+        self.assertFalse(self.q.touch(self.cid, 5, 'w', 1, near))
+        self.assertFalse(self.q.touch(self.cid, 5, 'w', 9, near))
+        v = self.q.view(self.cid, 5, {})
+        self.assertEqual((v['quests'][0]['text'], v['quests'][0]['mask'], [t[:3] for t in v['things']]),
+                         ('Save Ann', 2, [('w', 0, 'Cocoon')]))
+        self.q = eq.Quests(self.store, {'w': WEB, 'n': NOTE})       # a restart remembers which
+        self.assertTrue(self.q.touch(self.cid, 5, 'w', 0, near))
+        self.assertTrue(self.q.sees(self.cid, when))
+        self.assertFalse(self.q.sees(self.cid, {'quest': 'w', 'to': 0}))
+        self.assertEqual(self.say('Ann', False), ('One.', 'And?'))
+        self.assertEqual(self.say('Ann'), ('Two.', 'Go on.'))
+        self.assertEqual(self.say('Ann'), ('Done.', 'Complete'))    # straight on to what she says next
+        self.assertEqual(self.say('Ann'), ('', ''))
+        self.assertEqual(self.q.open(self.cid)['gold'], 7)
+
+    def test_a_note_is_found_only_on_the_fallen(self):
+        self.assertIsNone(self.say('Bandit', False))
+        self.assertEqual(self.q.lying(self.cid, 5), {})
+        self.q.killed(self.cid, 5, 'chief')
+        self.assertEqual(self.q.lying(self.cid, 5), {'Bandit': [(300, 50, 300)]})
+        self.assertEqual(self.q.view(self.cid, 5, {})['things'], [('n', eq.FOUND, 'Bandit', 'Search', (300, 50, 300), '')])
+        self.assertEqual(self.say('Bandit', False), ('Orders.', 'Stop them.'))
+        self.say('Bandit')
+        self.assertEqual(self.q.lying(self.cid, 5), {})
+
+
 class QuestE2E(unittest.TestCase):
     """Two players share the hunt over the real three-server path, reconnect, and are each paid once."""
 
