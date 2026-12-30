@@ -416,6 +416,24 @@ class CombatRecordTest(unittest.TestCase):
         with self.assertRaises(eso_world.WorldError):       # too far away now
             self.w.deed('s', 'door', 9, '', '')
 
+    def test_a_locked_door_opens_from_a_part_of_a_quest_but_always_lets_one_out(self):
+        arena = self.w.inside['s']
+        arena.doors[9] = [{'pos': [1, 0, 0]}, {'pos': [50, -90, 7]}]
+        arena.locks[9] = {'quest': 'q', 'from': 2}
+        self.w.quests.sees = lambda cid, when: log.get('q', [-1])[0] >= when['from']
+        log = {}
+        for stage in ([], [1, 0, 0]):
+            if stage:
+                log['q'] = stage
+            with self.assertRaisesRegex(eso_world.WorldError, 'does not open'):
+                self.w.deed('s', 'door', 9, '', '')
+        log['q'] = [2, 0, 0]
+        self.w.deed('s', 'door', 9, '', '')
+        self.assertEqual(self.me()['pos'], (500, -900, 70))
+        log['q'] = [1, 0, 0]
+        self.w.deed('s', 'door', 9, '', '')
+        self.assertEqual(self.me()['pos'], (10, 0, 0))
+
     def test_wounds_follow_to_another_world_and_through_a_reconnect(self):
         self.wound()
         self.w.select('s', 6)

@@ -170,7 +170,7 @@ class Sim:
                 self._hide(c)
         for c in self.creatures.values():
             low = below.cell(c.x, c.z, 8) if below and below.cells else None
-            c.nav = below if low and abs(below.cells[low] - c.y) < 40 else self.nav
+            c.nav = below if low and abs(below.cells[low] - c.home[1]) < 40 else self.nav
             cell = c.nav.cell(c.x, c.z, 8)
             if c.nav.cells and cell:
                 c.x, c.z = cell[0] * CELL + CELL / 2, cell[1] * CELL + CELL / 2

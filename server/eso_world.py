@@ -39,6 +39,7 @@ class Arena:
         self.number, self.spawn = number, tuple(spawn)
         self.sim = eso_creatures.Sim(specs, nav, below=below)
         self.doors = {d['id']: d['ends'] for d in doors}
+        self.locks = {}       # door -> the part of a quest from which it opens; the way back out is always free
         self.players = {}
         self.chests = chests or eso_items.Chests([], 0, [])
         self.spoils = {}      # (player, creature) -> [gold, {item: count}] waiting on a body
@@ -244,8 +245,10 @@ class World:
             specs = (eso_creatures.load_specs(os.path.join(self.content_dir, f'{number}.json'))
                      if self.content_dir else [])
             place = self._content(number)
+            doors = doors + place.get('doors', [])
             chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'])
             self.arenas[number] = Arena(number, spawn, specs, nav, chests, below, doors)
+            self.arenas[number].locks = {int(k): v for k, v in place.get('locks', {}).items()}
             self.people[number] = self._people(place)
             self.traders[number] = {n['name']: self.items['wares'][n['role']] for n in place.get('npcs', [])
                                     if n.get('role') in self.items['wares']}
@@ -372,6 +375,8 @@ class World:
         """Step through: both ends of a door are places in the same world."""
         for here, there in (e := arena.doors.get(number, ())) and (e, e[::-1]):
             if eso_items.apart(me['pos'], [v * 10 for v in here['pos']]) < DOOR_REACH and now >= me['held']:
+                if here is e[0] and not self.quests.sees(cid, arena.locks.get(number)):
+                    raise WorldError('it does not open')
                 arena.chests.release(cid)
                 arena.sim.lose(cid)
                 me.update(pos=tuple(round(v * 10) for v in there['pos']), life=(me['life'] + 1) % 256, charge=None)
