@@ -36,6 +36,7 @@ OPEN, STEADY = 7.0, 15.0  # seconds Off Balance, then seconds it cannot be again
 HEAVY, PUNISH = 2.0, 1.7  # a full heavy attack; the same on an Off Balance creature, on top
 RESPAWN = 30.0
 SHY = 45                             # 0.1 m: how near one gets to a small animal
+CATCH = 40
 HIDDEN, CALLED_FROM = 1000, 400       # 0.1 m: how far below the ground, and from how near
 
 
@@ -139,6 +140,7 @@ class Creature:
         self.roam = float(spec.get('roam', 5)) * 10
         self.stand_off = float(spec.get('stand_off', 0)) * 10   # archers stop this far away
         self.polite = bool(spec.get('polite', False))           # stops for a player close by
+        self.catch = bool(spec.get('catch', False))             # can be picked out of the air
         self.shy, self.den = bool(spec.get('shy', False)), self.home       # runs from players, but not far from where it lives
         self.route = [(float(x) * 10, float(z) * 10) for x, z in spec.get('route', [])]
         self.leg, self.goal = 0, self.home
@@ -533,6 +535,14 @@ class Sim:
             elif c.timer <= 0:
                 self._stroll(c)
         return hits
+
+    def catch(self, creature_id, pos):
+        """Pick a butterfly out of the air. Returns its kin, None if there is none to be had here."""
+        c = self.creatures.get(creature_id)
+        if c is None or not c.catch or c.state == DEAD or self.gap(c, pos[0], pos[2]) > CATCH or abs(pos[1] - c.y) > 40:
+            return None
+        self._enter(c, DEAD, RESPAWN)
+        return c.kin
 
     def strike(self, creature_id, player_id, pos, damage, heavy=False):
         """A player's hit. Returns the damage dealt, 0 if it did not land. self.punished tells whether

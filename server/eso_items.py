@@ -19,7 +19,7 @@ import json
 import os
 import random
 
-KINDS = ('trophy', 'material', 'gear', 'potion', 'tool')
+KINDS = ('trophy', 'material', 'gear', 'potion', 'tool', 'bait', 'box')     # box: opened from the bag, "holds" is a loot table
 SLOTS, STACK = 60, 200
 MARKUP = 3            # a trader sells at this many times the value
 POTION_REST = 45.0    # seconds between two draughts
@@ -52,8 +52,8 @@ def load(path, *more):
     for i, v in known.items():
         if v.get('kind') not in KINDS or not v.get('name') or int(v.get('value', -1)) < 0:
             raise ValueError(f'item {i!r}: needs a name, a kind and a value')
-    tables = list(d['loot'].values()) + d['locks']
-    used = set(d['starter']) | {i for w in d['wares'].values() for i in w} | {e[0] for t in tables for e in t.get('items', [])}
+    tables = list(d['loot'].values()) + d['locks'] + [v['holds'] for v in known.values() if 'holds' in v]
+    used = set(d['starter']) | {i for w in d['wares'].values() for i in w} | {e[0] for t in tables for e in t.get('items', []) + t.get('one', [])}
     if used - set(known):
         raise ValueError(f'unknown items: {sorted(used - set(known))}')
     if d['locks'] and 'lockpick' not in known:
@@ -62,12 +62,16 @@ def load(path, *more):
 
 
 def roll(table, rng):
-    """(gold, {item: count}) from one loot table."""
+    """(gold, {item: count}) from one loot table: "items" [id, chance, least, most] come each by itself, and exactly one of "one"
+    [id, weight, least, most]."""
     gold = rng.randint(*table['gold']) if table.get('gold') and rng.random() < table.get('gold_chance', 1) else 0
     items = {}
     for item, chance, low, high in table.get('items', []):
         if rng.random() < chance:
             items[item] = items.get(item, 0) + rng.randint(low, high)
+    if table.get('one'):
+        item, _, low, high = rng.choices(table['one'], [e[1] for e in table['one']])[0]
+        items[item] = items.get(item, 0) + rng.randint(low, high)
     return gold, items
 
 
@@ -192,26 +196,29 @@ class Bags:
 
 
 class Chests:
-    """Locked chests of one world: a few of the known spots are filled at a time."""
+    """Locked chests of one world: a few of the known spots are filled at a time. Boxes have the same locks, but every spot has one."""
 
-    def __init__(self, spots, out, locks, rng=None):
-        self.spots, self.locks = [tuple(int(v * 10) for v in s) for s in spots], locks
+    def __init__(self, spots, out, locks, rng=None, boxes=()):
+        self.spots, self.boxes = ([tuple(int(v * 10) for v in s) for s in q] for q in (spots, boxes))
+        self.locks = locks
         self.rng, self.seq, self.next = rng or random.Random(), 0, 1
         self.chests, self.due = {}, []
         for _ in range(min(out, len(spots)) if locks else 0):
             self._add([])
+        for _ in self.boxes if locks else ():
+            self._add([], True)
 
     def _changed(self):
         self.seq = (self.seq + 1) % 256
 
-    def _add(self, players):
+    def _add(self, players, box=False):
         used = {c['pos'] for c in self.chests.values()}
-        free = [s for s in self.spots if s not in used
+        free = [s for s in (self.boxes if box else self.spots) if s not in used
                 and all(max(abs(s[0] - p[0]), abs(s[2] - p[2])) > FAR for p in players)]
         if not free:
             return False
         level = self.rng.choices(range(len(self.locks)), [q['weight'] for q in self.locks])[0]
-        self.chests[self.next] = {'pos': self.rng.choice(free), 'level': level, 'by': None, 'since': 0.0, 'opened': None}
+        self.chests[self.next] = {'pos': self.rng.choice(free), 'level': level, 'by': None, 'since': 0.0, 'opened': None, 'box': box}
         self.next = self.next % 65535 + 1
         self._changed()
         return True
@@ -227,7 +234,7 @@ class Chests:
                 if (p is None or p[1] or not self.near(c, p[0])
                         or now > c['since'] + self.locks[c['level']]['seconds'] + SLACK):
                     self.release(c['by'])
-        while self.due and now >= self.due[0] and self._add([p for p, _ in players.values()]):
+        while self.due and now >= self.due[0][0] and self._add([p for p, _ in players.values()], self.due[0][1]):
             self.due.pop(0)
 
     @staticmethod
@@ -258,9 +265,9 @@ class Chests:
         return c
 
     def open(self, cid, number, now):
-        """The lock gives way. Returns its kind, for the contents."""
+        """The lock gives way. Returns its kind, and whether it was on a box, for the contents."""
         c = self.held(cid, number)
         c['opened'], c['by'] = now, None
-        self.due.append(now + REFILL)
+        self.due.append((now + REFILL, c['box']))
         self._changed()
-        return self.locks[c['level']]
+        return self.locks[c['level']], c['box']

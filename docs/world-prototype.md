@@ -140,6 +140,15 @@ the first two levels' quest experience, a shield's armor, and how hard an ordina
 Deeds `wear` (item), `strip` (place) and `grow` (how many, on what). Armor cannot be changed in a fight, weapons can. Bows and staves can be
 carried but not used. Each player in `0x7004` ends with nine `u16`: the models in the main and off hand, on head, shoulders, chest, hands, waist, legs and feet.
 
+### Fishing, troves and safeboxes
+
+Fishing holes and thieves troves are two more kinds of find; `"safeboxes"` in the content file are chests whose every spot is filled and whose
+state in the things message has 4 added. Deed `cast` (hole, bait) answers with the milliseconds until a bite and how long the fish stays on;
+`reel` in that time brings a catch (1), later the bait is lost (2), earlier nothing happens (0). `catch` (creature) takes a butterfly or
+torchbug. A `box` item is opened with `use` and gives what its `"holds"` table says. How often things turn up comes from the operator's log
+of loot. Ours: 6-20 s until a bite, 3 s to react, 6-10 catches to a hole, wrong bait eaten half of the time, Perfect Roe in 1 of 100 fish.
+Not there: stealing as a crime, bounties and fences.
+
 ## Quests, gold and skills
 
 Quests come from `quests.json` in the content folder and from `ESO_WORLD_DATA/N/quests.json` (converted from a player's own files);

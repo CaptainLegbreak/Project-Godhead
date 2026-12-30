@@ -52,7 +52,7 @@ class Arena:
         p = self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
                              'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0,
                              'st': self.MAX_ST, 'rolled': -99.0, 'rolls': 0, 'charge': None, 'moved': -99.0,
-                             'winded': False, 'act': 0, 'potion': -99.0,
+                             'winded': False, 'act': 0, 'potion': -99.0, 'line': None,
                              'body': {'hp': self.MAX_HP, 'st': self.MAX_ST, 'force': 1.0, 'guard': 0.0, 'looks': (0,) * len(eso_growth.SEEN)}}
         if body:
             p.update(body=body, hp=body['hp'], st=body['st'])
@@ -260,7 +260,8 @@ class World:
                      if self.content_dir else [])
             place = self._content(number)
             doors = doors + place.get('doors', [])
-            chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'])
+            chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'],
+                                      boxes=place.get('safeboxes', []))
             self.arenas[number] = Arena(number, spawn, specs, nav, chests, below, doors, above)
             self.arenas[number].sim.fooled = lambda c, cid: bool(c.fooled) and self.quests.sees(cid, c.fooled)
             self.arenas[number].finds = eso_finds.Finds(place.get('finds'), eso_finds.load(
@@ -338,7 +339,7 @@ class World:
     # -- loot, locks, potions and trade -------------------------------------------------
 
     def things(self, session):
-        """(chests [(id, position, level, 0 locked | 1 being picked | 2 open)], lock names, traders {name: [(id, name, text, price)]},
+        """(chests [(id, position, level, 0 locked | 1 being picked | 2 open, +4 for a safebox)], lock names, traders {name: [(id, name, text, price)]},
         finds [(number, what grows there)]): nodes that are grown, and skyshards this character still has to find"""
         with self.lock:
             arena, cid = self._in(session)
@@ -346,7 +347,7 @@ class World:
             finds = sorted(f.out.items()) + [(i, 0) for i, s in f.spots.items()
                                              if s[0] == 'skyshard' and f'shard:{arena.number}:{i}' not in known]
             known = self.items['items']
-            return ([(i, c['pos'], c['level'], 2 if c['opened'] is not None else int(c['by'] is not None))
+            return ([(i, c['pos'], c['level'], (2 if c['opened'] is not None else int(c['by'] is not None)) + 4 * c['box'])
                      for i, c in sorted(arena.chests.chests.items())],
                     [q['name'] for q in self.items['locks']],
                     {n: [(i, known[i]['name'], known[i].get('text', ''), self.bags.price(i)) for i in w]
@@ -362,7 +363,7 @@ class World:
             act = {'loot': self._loot, 'pick': self._pick, 'opened': self._opened, 'broke': self._broke,
                    'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
                    'buy': self._buy, 'touch': self._touch, 'door': self._door, 'find': self._find,
-                   'wear': self._wear, 'strip': self._strip, 'grow': self._grow}.get(verb)
+                   'cast': self._cast, 'reel': self._reel, 'catch': self._catch, 'wear': self._wear, 'strip': self._strip, 'grow': self._grow}.get(verb)
             if act is None:
                 raise WorldError('unknown deed')
             if item and item not in self.items['items']:
@@ -432,8 +433,58 @@ class World:
             raise WorldError('not while something is after you')
         if eso_items.slots(self.bags.open(cid)) >= eso_items.SLOTS:
             raise WorldError('your bag is full')
-        self.bags.give(cid, 0, f.take(number, now))
+        if kind == 'fish':
+            raise WorldError('cast a line for that')
+        got = f.take(number, now)
+        gold, more = eso_items.roll(self.items['loot'].get(kind, {}), arena.sim.rng)
+        self.bags.give(cid, gold, {**got, **more})
         return '', 1, 0, 0
+
+    def _cast(self, arena, cid, me, now, number, item, who):
+        """Fishing. item: the bait. Returns milliseconds until a bite and how long the fish stays on; the player has to reel in then."""
+        f = arena.finds
+        kind, pos, _ = f.spots.get(number, ('', (0, 0, 0), ''))
+        if kind != 'fish' or number not in f.out or max(abs(me['pos'][k] - pos[k]) for k in (0, 1, 2)) > eso_finds.CAST:
+            raise WorldError('there is no fishing hole here')
+        if arena.sim.hunts(cid):
+            raise WorldError('not while something is after you')
+        if self.items['items'].get(item, {}).get('kind') != 'bait' or not self.bags.open(cid).get(item):
+            raise WorldError("you don't have any bait")
+        if eso_items.slots(self.bags.open(cid)) >= eso_items.SLOTS:
+            raise WorldError('your bag is full')
+        wait = arena.sim.rng.uniform(*eso_finds.BITE)
+        me['line'] = {'hole': number, 'bait': item, 'bite': now + wait, 'pos': me['pos']}
+        return '', int(wait * 1000), int(eso_finds.HOOKED * 1000), f.left[number]
+
+    def _reel(self, arena, cid, me, now, *_):
+        """1 a catch, 2 it got away with the bait, 0 nothing had bitten yet."""
+        line, me['line'] = me['line'], None
+        if not line:
+            raise WorldError('your line is not out')
+        if now < line['bite'] - eso_finds.LATE:
+            return '', 0, 0, 0
+        if now > line['bite'] + eso_finds.HOOKED + eso_finds.LATE or eso_items.apart(me['pos'], line['pos']) > 10:
+            self.bags.change(cid, 0, {line['bait']: -1})
+            self.bags.tell(cid)
+            return 'It got away', 2, 0, 0
+        table = self.items['loot'].get('fish', {})
+        got = arena.finds.bite(line['hole'], line['bait'], table, now) if table.get('one') else 'usedbait'
+        self.bags.change(cid, 0, {line['bait']: -1})
+        got = got if got in self.items['items'] else ''
+        if got:
+            self.bags.give(cid, 0, {got: 1})
+        self.bags.tell(cid)
+        return self.items['items'].get(got, {}).get('name', ''), 1, 0, 0
+
+    def _catch(self, arena, cid, me, now, number, *_):
+        """Butterflies and torchbugs."""
+        if eso_items.slots(self.bags.open(cid)) >= eso_items.SLOTS:
+            raise WorldError('your bag is full')
+        kin = arena.sim.catch(number, me['pos'])
+        if not kin:
+            raise WorldError('it is gone')
+        self.bags.give(cid, *eso_items.roll(self.items['loot'].get(kin, {}), arena.sim.rng))
+        return '', number, 0, 0
 
     def _force_chance(self, cid, lock):
         return min(100, lock['force'] + int(0.7 * self.quests.levels(cid)['Lockpicking'])) if lock['force'] else 0
@@ -455,9 +506,9 @@ class World:
         return left
 
     def _open_chest(self, arena, cid, number, now):
-        lock = arena.chests.open(cid, number, now)
+        lock, box = arena.chests.open(cid, number, now)
         self.quests.use(cid, 'Lockpicking', lock['xp'])
-        gold, items = eso_items.roll(lock, arena.sim.rng)
+        gold, items = eso_items.roll(self.items['loot'].get('safebox', {}) if box else lock, arena.sim.rng)
         left = self.bags.give(cid, gold, items)
         if left:        # no room: these are lost with the chest
             self.bags.tell(cid)
@@ -487,6 +538,11 @@ class World:
 
     def _use(self, arena, cid, me, now, number, item, who):
         d = self.items['items'].get(item, {})
+        if d.get('kind') == 'box':
+            gold, items = eso_items.roll(d.get('holds', {}), arena.sim.rng)
+            self.bags.change(cid, 0, {item: -1})
+            self.bags.give(cid, gold, items)
+            return d['name'], 0, 0, 0
         if d.get('kind') != 'potion':
             raise WorldError('that is not something to use')
         if now < me['potion'] + eso_items.POTION_REST:

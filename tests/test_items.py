@@ -84,7 +84,7 @@ class ItemsTest(unittest.TestCase):
 
     def near_chest(self):
         c = self.arena.chests
-        c.chests = {9: {'pos': (210, 50, 200), 'level': 0, 'by': None, 'since': 0.0, 'opened': None}}
+        c.chests = {9: {'pos': (210, 50, 200), 'level': 0, 'by': None, 'since': 0.0, 'opened': None, 'box': False}}
         return c.chests[9]
 
     def tick(self, seconds):
