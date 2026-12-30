@@ -2,7 +2,7 @@
 
 items.json in the content folder, written by the operator:
 
-  {"items": {"id": {"name": "...", "kind": "trophy|potion|tool", "value": 4, "text": "...", "health": 0, "stamina": 0}},
+  {"items": {"id": {"name": "...", "kind": "trophy|gear|potion|tool", "value": 4, "text": "...", "health": 0, "stamina": 0}},
    "starter": {"id": count},                             given once to every character
    "loot": {"kin": {"gold": [min, max], "items": [["id", chance, min, max]]}},
    "locks": [{"name", "weight", "seconds", "force", "xp", "gold", "items"}],     easiest first
@@ -15,7 +15,7 @@ import json
 import os
 import random
 
-KINDS = ('trophy', 'potion', 'tool')
+KINDS = ('trophy', 'gear', 'potion', 'tool')
 SLOTS, STACK = 60, 200
 MARKUP = 3            # a trader sells at this many times the value
 POTION_REST = 45.0    # seconds between two draughts
@@ -29,12 +29,16 @@ class ItemError(ValueError):
     pass
 
 
-def load(path):
+def load(path, *more):
+    """more: files whose "items" are added, such as the rewards of converted quests."""
     empty = {'items': {}, 'starter': {}, 'loot': {}, 'locks': [], 'wares': {}}
     if not path or not os.path.exists(path):
         return empty
     with open(path, encoding='utf-8') as f:
         d = dict(empty, **json.load(f))
+    for p in more:
+        with open(p, encoding='utf-8') as f:
+            d['items'] = {**json.load(f).get('items', {}), **d['items']}
     known = d['items']
     for i, v in known.items():
         if v.get('kind') not in KINDS or not v.get('name') or int(v.get('value', -1)) < 0:
@@ -93,8 +97,8 @@ class Bags:
     def close(self, cid):
         self.bags.pop(cid, None)
 
-    def change(self, cid, gold=0, items=None):
-        """Adds and takes together, or not at all."""
+    def change(self, cid, gold=0, items=None, room=True):
+        """Adds and takes together, or not at all. room=False: even into a full bag."""
         book, bag = self.quests.open(cid), dict(self.open(cid))
         changed = {i: n for i, n in (items or {}).items() if n}
         for i, n in changed.items():
@@ -105,7 +109,7 @@ class Bags:
                 del bag[i]
         if book['gold'] + gold < 0:
             raise ItemError('not enough gold')
-        if slots(bag) > max(SLOTS, slots(self.open(cid))):
+        if room and slots(bag) > max(SLOTS, slots(self.open(cid))):
             raise ItemError('your bag is full')
         with self.store._lock, self.store.db as db:
             for i in changed:
@@ -135,6 +139,11 @@ class Bags:
                 left[i] = n
         self.tell(cid, *notes, *(['Your bag is full'] if left else []))
         return left
+
+    def reward(self, cid, items):
+        """What a quest pays. It is never lost, however full the bag is."""
+        self.change(cid, 0, items, room=False)
+        self.tell(cid, *(f"+{n} {self.rules['items'][i]['name']}" for i, n in items.items()))
 
     def sell(self, cid, item, count):
         """item '': every trophy."""

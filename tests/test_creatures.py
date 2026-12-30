@@ -116,6 +116,38 @@ class SimTest(unittest.TestCase):
             now += 0.1
         return sim, states, hits
 
+    def test_burning_ground_hurts_only_those_who_stay(self):
+        m = {'shape': 'pool', 'size': 3, 'max': 20, 'windup': 1, 'lasts': 4, 'tick': 1, 'power': 2}
+        sim, _, hits = self.fight(m, (230, 50, 260), 5.5, reach=0, run=0)
+        self.assertEqual(len(hits), 4)
+        self.assertAlmostEqual(sum(h[1] for h in hits), sim.creatures[1].damage * 2)
+        _, _, hits = self.fight(m, lambda t: (230, 50, 260 if t < 1 else 320), 5.5, reach=0, run=0)
+        self.assertEqual(hits, [])
+
+    def test_a_summoned_creature_comes_with_its_master_and_goes_after_the_fight(self):
+        m = {'shape': 'summon', 'max': 30, 'windup': 1, 'every': 5}
+        sim = ec.Sim([dict(WOLF, moves=[m], health=100), dict(WOLF, called={'by': 'wolf'}, kin='dead', health=500)],
+                     rng=random.Random(1))
+        master, dead = sim.creatures.values()
+        sim.call({7: (200, 50, 200)}, lambda *_: True)
+        self.assertEqual(dead.state, ec.DEAD)
+        sim._rouse(master, 7)
+        master.ready = [0.0]
+        for i in range(15):
+            sim.tick(0.1, i / 10, {7: (230, 50, 200)})
+        self.assertEqual((dead.target, dead.hp), (7, 80))
+        sim.lose(7)
+        self.run_sim(sim, {}, 30)
+        self.assertEqual((dead.state, dead.y < 0), (ec.DEAD, True))
+
+    def test_a_disguise_fools_until_the_first_blow(self):
+        sim = ec.Sim([WOLF], rng=random.Random(1))
+        sim.fooled = lambda c, pid: True
+        self.assertEqual(self.run_sim(sim, {7: (215, 50, 200)}, 5), [])
+        c = sim.creatures[1]
+        sim.strike(1, 7, (c.x + 5, c.y, c.z), 5)
+        self.assertEqual(c.target, 7)
+
     def test_crouched_player_is_noticed_by_direction(self):
         for yaw, gap, seen in ((0, 90, True), (0, 110, False), (1.57, 40, True), (1.57, 60, False),
                                (3.14, 15, False)):

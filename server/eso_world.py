@@ -169,11 +169,12 @@ class World:
         self.online = {}
         self.data_dir, self.content_dir = data_dir, content_dir
         self.log = log
+        converted = sorted(glob.glob(os.path.join(data_dir, '*', 'quests.json'))) if data_dir else ()
         self.quests = eso_quests.Quests(store, eso_quests.load(
-            os.path.join(content_dir, 'quests.json') if content_dir else None,
-            *(sorted(glob.glob(os.path.join(data_dir, '*', 'quests.json'))) if data_dir else ())))
-        self.items = eso_items.load(os.path.join(content_dir, 'items.json') if content_dir else None)
+            os.path.join(content_dir, 'quests.json') if content_dir else None, *converted))
+        self.items = eso_items.load(os.path.join(content_dir, 'items.json') if content_dir else None, *converted)
         self.bags = eso_items.Bags(store, self.quests, self.items)
+        self.quests.reward = self.bags.reward
         self.traders = {}     # world number -> {name: [items for sale]}
         self.people = {}      # world number -> {name: [positions]}
         self.arenas = {}
@@ -242,12 +243,14 @@ class World:
                 if os.path.exists(os.path.join(base, 'doors.json')):
                     with open(os.path.join(base, 'doors.json'), encoding='utf-8') as f:
                         doors = json.load(f)
-            specs = (eso_creatures.load_specs(os.path.join(self.content_dir, f'{number}.json'))
+            specs = (eso_creatures.load_specs(os.path.join(self.content_dir, f'{number}.json'),
+                                              self.data_dir and os.path.join(self.data_dir, 'foes.json'))
                      if self.content_dir else [])
             place = self._content(number)
             doors = doors + place.get('doors', [])
             chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'])
             self.arenas[number] = Arena(number, spawn, specs, nav, chests, below, doors)
+            self.arenas[number].sim.fooled = lambda c, cid: bool(c.fooled) and self.quests.sees(cid, c.fooled)
             self.arenas[number].locks = {int(k): v for k, v in place.get('locks', {}).items()}
             self.people[number] = self._people(place)
             self.traders[number] = {n['name']: self.items['wares'][n['role']] for n in place.get('npcs', [])

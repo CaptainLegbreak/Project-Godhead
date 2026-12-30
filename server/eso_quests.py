@@ -73,6 +73,7 @@ def load(*paths):
 class Quests:
     def __init__(self, store, quests):
         self.store, self.quests, self.books = store, quests, {}
+        self.reward = None      # hands out items: (character, {item: count})
         with store._lock:
             store.db.executescript('''
                 CREATE TABLE IF NOT EXISTS quest_progress (
@@ -159,6 +160,8 @@ class Quests:
         b['xp'], b['unsaved'] = xp, False
         self._tell(b, *([f"Quest complete: {q['name']}"] if last else [self._goal(q['stages'][stage + 1], 0)]),
                    *([f'+{gold} gold'] if gold else []), *ups)
+        if pay.get('items') and self.reward:
+            self.reward(cid, pay['items'])
         return True
 
     def _active(self, cid, world, kind):

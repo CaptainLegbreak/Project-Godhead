@@ -12,6 +12,7 @@ import eso_accounts
 import eso_creatures as ec
 import eso_items as ei
 import eso_protocol
+import eso_items
 import eso_quests
 import eso_region_server as region
 import eso_transport
@@ -132,6 +133,12 @@ class ItemsTest(unittest.TestCase):
         self.store.db.execute('DROP TRIGGER broken')
         self.restart()
         self.assertEqual((self.bag()['pelt'], self.gold()), (3, 0))
+
+    def test_a_quest_reward_fits_even_a_full_bag(self):
+        cid = self.cids[0]
+        self.world.bags.change(cid, 0, {'pelt': eso_items.STACK * (eso_items.SLOTS - 2)})
+        self.world.quests.reward(cid, {'heal': 2 * eso_items.STACK})
+        self.assertEqual(self.world.bags.open(cid)['heal'], 2 * eso_items.STACK + 1)
 
     def test_trade(self):
         self.world.bags.change(self.cids[0], 0, {'pelt': 5})

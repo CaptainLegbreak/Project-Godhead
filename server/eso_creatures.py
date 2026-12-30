@@ -10,6 +10,8 @@ Special moves have a warning phase (WINDUP) with a shape:
   cone    hits everyone in front, up to `size`, in the direction it faced when it began
   leap    lands where the target stood when it began; hits within `size` of that point
   shot    hits the target if nothing blocks the line
+  pool    burns the ground where the target stood: everyone inside is hit every `tick` for as long as it `lasts`
+  summon  brings up a creature whose spec says {"called": {"by": KIN}}
 A `block` move leaves the creature reeling (STUN) and Off Balance when blocked. An
 `interrupt` move is stopped by a bash, a strike made while blocking, with the same reward.
 A full heavy attack on a creature that is Off Balance knocks it down.
@@ -117,6 +119,9 @@ class Creature:
         self.max_hp = self.hp = int(spec.get('health', 100))
         self.damage = float(spec.get('damage', 8))
         self.reach = int(float(spec.get('reach', 2.4)) * 10)
+        self.plain = bool(spec.get('plain', True))  # False: only its special moves, like casters and archers
+        self.swing = float(spec.get('swing', Sim.SWING))        # seconds from one plain blow to the next
+        self.within = float(spec.get('hit_within', self.reach / 10 + 0.7)) * 10     # how far a plain blow lands
         self.home = tuple(float(v) * 10 for v in spec['pos'])
         self.x, self.y, self.z = self.home
         self.yaw, self.state, self.timer = 0.0, IDLE, 0.0
@@ -125,6 +130,7 @@ class Creature:
         self.nav = None         # the walk grid it is on, chosen by the Sim
         self.by = set()         # players who hit it in this fight
         self.called = spec.get('called')    # {quest, stage}: comes only for a player at that point of a quest
+        self.fooled = spec.get('fooled')    # part of a quest during which a player in disguise is taken for a friend
         self.kin = str(spec.get('kin', self.type))
         self.run = float(spec.get('run', RUN / 10)) * 10
         self.stroll = float(spec.get('stroll', STROLL / 10)) * 10
@@ -142,12 +148,14 @@ class Creature:
 class Move:
     def __init__(self, m):
         self.shape = m['shape']
-        if self.shape not in ('bite', 'circle', 'cone', 'leap', 'shot'):
+        if self.shape not in ('bite', 'circle', 'cone', 'leap', 'shot', 'pool', 'summon'):
             raise ValueError(f'unknown move shape {self.shape!r}')
         self.size = float(m.get('size', 3)) * 10
         self.near, self.far = float(m.get('min', 0)) * 10, float(m.get('max', m.get('size', 3))) * 10
         self.windup, self.every = float(m.get('windup', 1)), float(m.get('every', 8))
         self.power, self.hold = float(m.get('power', 1)), float(m.get('hold', 0))
+        self.half = math.radians(float(m.get('angle', 69)) / 2)
+        self.lasts, self.tick = float(m.get('lasts', 5)), float(m.get('tick', 1))
         self.block, self.interrupt = bool(m.get('block', False)), bool(m.get('interrupt', False))
 
 
@@ -164,6 +172,8 @@ class Sim:
         self.dodging = set()                # players in the middle of a roll, set by the caller
         self.blocked = []                   # players who stopped a hit, once per hit, for the caller to take
         self.uses, self.fallen = [], []     # (player, skill, amount) and (kin, players who hit it, creature), for the caller to take
+        self.pools = []                     # [creature, move, (x, z), y, ends, next hit]
+        self.fooled = lambda c, pid: False  # set by the caller: does this creature take the player for a friend?
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
         for c in self.creatures.values():
             if c.called:
@@ -176,7 +186,8 @@ class Sim:
                 c.x, c.z = cell[0] * CELL + CELL / 2, cell[1] * CELL + CELL / 2
                 c.y = c.nav.height(c.x, c.z, c.y)
                 c.home = (c.x, c.y, c.z)
-            c.timer = self.rng.uniform(1, 6)
+            if c.state != DEAD:
+                c.timer = self.rng.uniform(1, 6)
 
     @staticmethod
     def gap(c, x, z):
@@ -241,7 +252,7 @@ class Sim:
     def call(self, who, wanted):
         """Bring in the creatures that wait for something, near these players {id: position}. wanted(player, called) decides."""
         for c in self.creatures.values():
-            if c.called and c.timer == math.inf and any(
+            if c.called and 'by' not in c.called and c.timer == math.inf and any(
                     self.gap(c, p[0], p[2]) < CALLED_FROM and wanted(i, c.called) for i, p in who.items()):
                 self._rise(c)
 
@@ -268,7 +279,8 @@ class Sim:
                 continue
             if c.target == pid:
                 return 2
-            if self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(pid, 0)) + 40 and abs(p[1] - c.y) < 60:
+            if (self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(pid, 0)) + 40 and abs(p[1] - c.y) < 60
+                    and not self.fooled(c, pid)):
                 best = 1
         return best
 
@@ -317,20 +329,44 @@ class Sim:
             if cell:
                 c.x, c.z = c.spot
                 c.y = c.nav.height(c.x, c.z, c.y)
+        if m.shape == 'pool':
+            self.pools.append([c, m, c.spot, c.y, self.now + m.lasts, self.now])
+        elif m.shape == 'summon':
+            self._summon(c)
         blocked = False
-        for pid, p in players.items():
+        for pid, p in players.items() if m.shape not in ('pool', 'summon') else ():
             d = self.gap(c, p[0], p[2])
             if abs(p[1] - c.y) > 40 or (m.shape in ('bite', 'shot') and pid != c.target):
                 continue
             off = self.aside(c, p)
             if (d < (m.far + 30 if m.shape == 'shot' else m.size)
-                    and (m.shape != 'cone' or off < 0.6 or d < 8)
+                    and (m.shape != 'cone' or off < m.half or d < 8)
                     and (m.shape != 'shot' or c.nav.clear(c.x, c.z, p[0], p[2]))):
                 blocked |= self._hurt(c, pid, m.power, m.hold, m.block, hits, m.shape in ('circle', 'cone', 'leap'))
         if blocked:
             self._topple(c, self.now)
         else:
             self._enter(c, CHASE)
+
+    def _summon(self, c):
+        for o in self.creatures.values():
+            if o.called and o.called.get('by') == c.kin and o.timer == math.inf:
+                self._rise(o)
+                o.nav, (o.x, o.y, o.z) = c.nav, (c.x, c.y, c.z)
+                o.hp = max(1, min(c.hp, int(c.max_hp * 0.8)))   # as healthy as its master, up to four fifths
+                o.target = c.target
+                self._enter(o, CHASE)
+                return
+
+    def _burn(self, now, players, hits):
+        for p in self.pools:
+            c, m, (x, z), y, ends, at = p
+            if now >= at and c.state != DEAD:
+                p[5] = now + m.tick
+                for pid, q in players.items():
+                    if math.hypot(q[0] - x, q[2] - z) < m.size and abs(q[1] - y) < 40:
+                        self._hurt(c, pid, m.power * m.tick / m.lasts, 0, False, hits, True)
+        self.pools = [p for p in self.pools if now < p[4] and p[0].state != DEAD]
 
     def _special(self, c, t, now):
         """Begin a special move if one fits. Kin take turns: one warning per target at a time."""
@@ -339,10 +375,13 @@ class Sim:
                if o is not c and not o.stand_off) and not c.stand_off:
             return False
         for i, m in enumerate(c.moves):
+            if m.shape == 'summon' and not any(o.called and o.called.get('by') == c.kin and o.timer == math.inf
+                                               for o in self.creatures.values()):
+                continue
             if now >= c.ready[i] and m.near <= d <= m.far and (
                     m.shape not in ('leap', 'shot') or c.nav.clear(c.x, c.z, t[0], t[2])):
                 self._face(c, t[0], t[2])
-                c.ready[i] = now + m.every * self.rng.uniform(0.8, 1.3)
+                c.ready[i] = now + m.every + m.windup
                 c.move, c.spot, c.seq = i + 1, (t[0], t[2]), (c.seq + 1) % 256
                 self._enter(c, WINDUP, m.windup)
                 return True
@@ -366,11 +405,11 @@ class Sim:
         d = self.gap(c, t[0], t[2])
         if self._special(c, t, now):
             return
-        if d < c.reach:
+        if d < c.reach and c.plain:
             self._face(c, t[0], t[2])
-            self._enter(c, ATTACK, self.SWING)
+            self._enter(c, ATTACK, c.swing)
             c.move, c.hit_done, c.seq = 0, False, (c.seq + 1) % 256
-        elif d < c.stand_off and c.nav.clear(c.x, c.z, t[0], t[2]):
+        elif d < max(c.stand_off, 0 if c.plain else c.reach) and c.nav.clear(c.x, c.z, t[0], t[2]):
             self._face(c, t[0], t[2])
         elif (not self._travel(c, *self._beside(c, t), c.run, dt, now)
               and not self._travel(c, t[0], t[2], c.run, dt, now)):
@@ -391,6 +430,7 @@ class Sim:
         """players: {id: (x, y, z)} of living players.
         Returns [(player id, damage, seconds held in place)]."""
         hits, self.now = [], now
+        self._burn(now, players, hits)
         for c in self.creatures.values():
             c.timer -= dt
             if c.state == DEAD:
@@ -399,11 +439,14 @@ class Sim:
                 elif c.timer <= 0:
                     self._rise(c)
                 continue
+            if c.called and 'by' in c.called and c.state in (IDLE, WALK, RETURN):
+                self._hide(c)       # its fight is over
+                continue
             t = players.get(c.target)
             if c.hostile and c.state in (IDLE, WALK) and now >= c.calm:
                 near = [(self.gap(c, p[0], p[2]), i) for i, p in players.items()
                         if self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(i, 0))
-                        and abs(p[1] - c.y) < 60]
+                        and abs(p[1] - c.y) < 60 and not self.fooled(c, i)]
                 if near and (c.route or self.gap(c, c.home[0], c.home[2]) < LEASH):
                     if c.route:
                         c.home = (c.x, c.y, c.z)    # a patrol comes back to where it was
@@ -421,9 +464,9 @@ class Sim:
             elif c.state == ATTACK:
                 if t:
                     self._face(c, t[0], t[2])
-                if not c.hit_done and c.timer < self.SWING * 0.55:
+                if not c.hit_done and c.timer < c.swing * 0.55:
                     c.hit_done = True
-                    if t and self.gap(c, t[0], t[2]) < c.reach + 7 and abs(t[1] - c.y) < 40:
+                    if t and self.gap(c, t[0], t[2]) < c.within and abs(t[1] - c.y) < 40:
                         self._hurt(c, c.target, 1, 0, False, hits)
                 if c.timer <= 0:
                     self._enter(c, CHASE)
@@ -490,8 +533,9 @@ class Sim:
         return dealt
 
 
-def load_specs(path):
-    """Spawns of one world, each filled in from the kinds.json beside it."""
+def load_specs(path, foes=None):
+    """Spawns of one world, each filled in from the kinds.json beside it. foes: a file with what ESO's own
+    records say about creatures of that name (tools/foes.py of the client); it wins unless a spawn is "tuned"."""
     if not path or not os.path.exists(path):
         return []
     with open(path, encoding='utf-8') as f:
@@ -500,4 +544,8 @@ def load_specs(path):
     if os.path.exists(shared):
         with open(shared, encoding='utf-8') as f:
             kinds = json.load(f)
-    return [{**kinds.get(s['type'], {}), **s} for s in specs]
+    real = {}
+    if foes and os.path.exists(foes):
+        with open(foes, encoding='utf-8') as f:
+            real = json.load(f)
+    return [{**kinds.get(s['type'], {}), **s, **({} if s.get('tuned') else real.get(s.get('name'), {}))} for s in specs]
