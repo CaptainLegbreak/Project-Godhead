@@ -132,7 +132,7 @@ def on_world(session, msg):
 @registry.handler(LOCAL_STATE, 'local_state')
 def on_state(session, msg):
     try:
-        me, players, creatures, fields = session.context['world'].state(session)
+        me, players, creatures, fields, pets = session.context['world'].state(session)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STATE, e)
     w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news']).u8(int(me['st'])).u8(me['things'])
@@ -152,6 +152,11 @@ def on_state(session, msg):
     w.u8(min(255, len(fields)))
     for x, y, z, size, kind, _ in fields[:255]:
         w.buf += struct.pack('>iiiHB', x, y, z, size, kind)
+    w.u8(len(pets)).u8(int(bool(me['storm'])))
+    for n, look, name, owner, health in pets:
+        w.u16(n).u64(owner).u16(health)
+        eso_transport.write_str(w, look)
+        eso_transport.write_str(w, name)
     session.send(msg.stream_id, LOCAL_STATE, w.bytes())
 
 

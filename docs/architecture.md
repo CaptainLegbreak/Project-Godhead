@@ -97,7 +97,7 @@ layouts for these messages are not known.
 
 `0x0117` accepts name, race, class, alliance, sex (0 male, 1 female), look (a small number the client picks a body
 with) and level. `0x0115` returns them, each entry ending with `u8` sex, `u8` look and `u16` the world the character
-was last in (0 for a new one). Older saves gain these columns when they are opened.
+was last in (0 for a new one), then nine `u16`: the models of what is worn, as in `0x7004`. Older saves gain these columns when they are opened.
 
 ### Region (`eso_region_server.py`)
 

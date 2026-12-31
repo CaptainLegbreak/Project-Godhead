@@ -26,11 +26,15 @@ BURN = skill(2, 'Burn', [hit(0.05, at='ground', size=5, over=4, tick=1)], rank=2
 GUARD = skill(3, 'Guard', [{'do': 'shield', 'power': 0, 'own': 0.3, 'for': 6, 'at': 'self'}, {'do': 'buff', 'what': 'Major Resolve', 'for': 9, 'at': 'self'}])
 STORM = skill(4, 'Storm', [hit(0.3, at='around', size=8)], cost=100, ultimate=True)
 CLEAVE = skill(5, 'Cleave', [hit(0.1), {'do': 'stun', 'for': 3, 'at': 'target'}], stamina=True, range=7)
+IMP = skill(20, 'Imp', [{'do': 'summon', 'who': 7, 'look': 'familiar', 'for': 0, 'at': 'self', 'blows': [{'power': 0.02, 'range': 5, 'wait': 2}],
+                         'again': [hit(0.05, at='pet', size=6)]}])
+RUNE = skill(21, 'Rune', [{'do': 'struck', 'for': 60, 'once': True, 'at': 'self', 'parts': [{'do': 'stun', 'for': 3, 'at': 'target'}]}])
+RAGE = skill(22, 'Overload', [{'do': 'storm', 'light': 0.1, 'heavy': 0.09, 'range': 28, 'at': 'self'}], cost=25, ultimate=True)
 KEEN = {'id': 6, 'name': 'Keen', 'text': '', 'rank': 0, 'passive': True, 'parts': [{'do': 'bonus', 'what': 'damage done %', 'by': 10}],
         'more': [{'id': 7, 'text': '', 'rank': 0, 'parts': [{'do': 'bonus', 'what': 'damage done %', 'by': 20}]}]}
 MUTE = dict(KEEN, id=8, name='Mute', parts=[], more=[])
 LINES = {'blows': {'bow': {'light': 0.05, 'heavy': 4, 'charge': 1, 'range': 28, 'type': 'physical', 'back': 'st'}}, 'lines': [
-    {'id': 41, 'name': 'Fire', 'weapon': '', 'class': 'Sorcerer', 'xp': [50, 100], 'skills': [BOLT, BURN, GUARD, STORM, KEEN, MUTE]},
+    {'id': 41, 'name': 'Fire', 'weapon': '', 'class': 'Sorcerer', 'xp': [50, 100], 'skills': [BOLT, BURN, GUARD, STORM, KEEN, MUTE, IMP, RUNE, RAGE]},
     {'id': 35, 'name': 'Scales', 'weapon': '', 'class': 'Dragonknight', 'xp': [50], 'skills': [skill(9, 'Claw', [hit(1)])]},
     {'id': 30, 'name': 'Two Handed', 'weapon': 'two', 'class': '', 'xp': [50], 'skills': [CLEAVE]}]}
 ITEMS = {'items': {'bow': {'name': 'Bow', 'kind': 'gear', 'value': 1, 'slot': 'two', 'power': 0, 'weapon': 'bow'},
@@ -201,6 +205,66 @@ class SkillsTest(unittest.TestCase):
         self.tick(1)
         self.assertLess(self.far.hp, 5000)
         self.assertGreater(self.me['flow'], self.clock)
+
+    def pet_tick(self, seconds):
+        del self.arena.sim.tick
+        self.tick(seconds)
+
+    def test_a_pet_fights_follows_and_shows_a_trick(self):
+        self.do('learn', 0, '20')
+        self.do('skill', 0, '0 0 0 0')
+        self.tick(0.1)
+        pet, = self.arena.pets_of(self.cid)
+        self.arena.strike(self.cid, 1, self.clock)
+        before = self.near.hp
+        self.near.damage = 0
+        self.pet_tick(5)
+        self.assertLess(self.near.hp, before)
+        self.assertEqual(self.near.hp % 1, 0)
+        before = self.near.hp
+        self.me['mg'] = 100
+        pet.blows = []
+        self.do('skill', 0, '0 0 0 0')
+        self.tick(0.2)
+        self.assertEqual((before - self.near.hp, self.arena.pets_of(self.cid)), (18, [pet]))
+        self.me['pos'] = (900, 50, 900)
+        self.tick(0.2)
+        self.assertLess(self.arena.sim.gap(pet, 900, 900), 40)
+        rows = self.world.state('a')[4]
+        self.assertEqual([r[:2] for r in rows], [(pet.id, 'familiar')])
+        self.world.leave('a')
+        self.assertFalse(self.arena.sim.pets)
+
+    def test_foes_can_kill_a_pet_and_turn_on_its_owner(self):
+        self.do('learn', 0, '20')
+        self.do('skill', 0, '0 0 0 0')
+        self.tick(0.1)
+        pet, = self.arena.pets_of(self.cid)
+        self.near.target, self.near.state, self.near.damage, pet.blows = -pet.id, ec.CHASE, 100, []
+        self.assertTrue(self.arena.sim.hunts(self.cid))
+        self.pet_tick(1.5)
+        self.assertFalse(self.arena.sim.pets)
+        self.assertEqual(self.near.target, self.cid)
+
+    def test_a_rune_waits_for_whoever_strikes(self):
+        self.do('learn', 0, '21')
+        self.do('skill', 0, '0 0 0 0')
+        self.tick(0.1)
+        self.near.target, self.near.state, self.near.damage = self.cid, ec.CHASE, 1
+        self.pet_tick(1.5)
+        self.assertEqual((self.near.state, self.me['wards']), (ec.STUN, []))
+
+    def test_overload_strikes_far_until_the_ultimate_is_gone(self):
+        self.do('learn', 0, '22')
+        self.me['ult'] = 60
+        self.do('skill', 5, '0 0 0 0')
+        self.tick(0.1)
+        self.arena.strike(self.cid, 2, self.clock)
+        self.tick(1)
+        self.assertLess(self.far.hp, 5000 - 25)
+        self.assertLess(self.me['ult'], 25)
+        self.arena.strike(self.cid, 2, self.clock)
+        self.assertIsNone(self.me['storm'])
 
     def test_marks_raise_and_lower_blows(self):
         self.near.marks['Major Breach'] = ('taken', 9, self.clock + 5)

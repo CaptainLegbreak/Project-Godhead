@@ -56,12 +56,12 @@ class Arena(eso_skills.Casting):
 
     def join(self, cid, pos, name='', before=None, now=0.0, body=None):
         """body: see eso_growth.body. before: this character's record from when it last left a world."""
-        p = self.players[cid] = {'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
+        p = self.players[cid] = {'id': cid, 'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
                              'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0,
                              'st': self.MAX_ST, 'rolled': -99.0, 'rolls': 0, 'charge': None, 'moved': -99.0,
                              'winded': False, 'act': 0, 'potion': -99.0, 'line': None,
                              'mg': self.MAX_ST, 'ult': 0.0, 'flow': -99.0, 'cast': -99.0, 'busy': -99.0, 'spell': 0, 'buffs': {}, 'extra': {},
-                             'shield': (0.0, 0.0), 'cap': (1.0, 0.0), 'wall': -99.0, 'hidden': -99.0, 'passive': {},
+                             'shield': (0.0, 0.0), 'cap': (1.0, 0.0), 'wall': -99.0, 'hidden': -99.0, 'storm': None, 'wards': [], 'passive': {},
                              'body': {'hp': self.MAX_HP, 'st': self.MAX_ST, 'mg': self.MAX_ST, 'weapon': '', 'force': 1.0, 'guard': 0.0, 'looks': (0,) * len(eso_growth.SEEN)}}
         if body:
             p.update(body=body, hp=body['hp'], st=body['st'], mg=body['mg'])
@@ -99,6 +99,7 @@ class Arena(eso_skills.Casting):
             self.chests.release(cid)        # no picking locks under the blows
             if p['hp'] <= 0 and p['back'] is None:
                 p['back'] = now + self.DOWN
+        self.react(now)
         self.work(now)
         blocked, self.sim.blocked = self.sim.blocked, []
         for cid in blocked:
@@ -171,6 +172,15 @@ class Arena(eso_skills.Casting):
         if bash and p['st'] < self.BASH or now < p['busy']:
             return 0
         w = self.blows.get(p['body']['weapon'], self.BARE_HAND)
+        if p['storm']:
+            if p['ult'] < eso_skills.STORM:
+                p['storm'] = None       # burnt out
+            elif not bash:
+                s = p['storm']
+                w = {'light': s['light'], 'heavy': 2.67 * s['heavy'] / s['light'], 'charge': 0.75, 'range': s['range'], 'type': 'shock', 'back': 'mg'}
+                p['ult'] -= eso_skills.STORM
+                for k in ('st', 'mg'):
+                    p[k] = min(p['body'][k], p[k] + s.get('restore', 0))
         # the charge message and the blow travel alike, so little slack is needed
         heavy = bool(heavy and not bash and p['charge'] is not None and now - p['charge'] >= w['charge'] - 0.1)
         p['swing'], p['charge'], p['spell'] = now + self.COOLDOWN, None, 0
@@ -299,7 +309,7 @@ class World:
             chests = eso_items.Chests(place.get('chests', []), place.get('chests_out', 12), self.items['locks'],
                                       boxes=place.get('safeboxes', []))
             self.arenas[number] = Arena(number, spawn, specs, nav, chests, below, doors, above, self.skills.blows)
-            self.arenas[number].sim.fooled = lambda c, cid: bool(c.fooled) and self.quests.sees(cid, c.fooled)
+            self.arenas[number].sim.fooled = lambda c, cid: bool(c.fooled) and cid > 0 and self.quests.sees(cid, c.fooled)
             self.arenas[number].finds = eso_finds.Finds(place.get('finds'), eso_finds.load(
                 self.data_dir and os.path.join(self.data_dir, str(number), 'finds.json')))
             self.arenas[number].locks = {int(k): v for k, v in place.get('locks', {}).items()}
@@ -703,6 +713,7 @@ class World:
         if arena:
             self._save(arena, self.online[session])
             cid = self.online[session]
+            arena.dismiss(cid)
             p = arena.players.pop(cid, None)
             if p:
                 self.away[cid] = dict(p, left=time.monotonic())
@@ -721,6 +732,7 @@ class World:
                 return
             self.skills.save(cid)
             p = arena.players[cid]
+            self.store.set_shown(cid, self.growth.of(cid), p['body']['looks'])
             pos = arena.spawn if p['back'] is not None else p['pos']
             self.store.db.execute('INSERT OR REPLACE INTO arena_positions VALUES(?,?,?,?,?)',
                                   (cid, arena.number, *pos))
@@ -783,8 +795,9 @@ class World:
             return (arena.roll if kind == 1 else arena.break_free)(cid, time.monotonic())
 
     def state(self, session):
-        """(own record, [(id, name, position, flags, blows, looks, skill cast last or 0)], creatures, patches of ground) for the session's world.
-        flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling.
+        """(own record, [(id, name, position, flags, blows, looks, skill cast last or 0)], creatures, patches of ground,
+        pets [(id, look, name, owner, health)]) for the session's world.
+        flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, 128 fishing.
         blows: a count that goes up with each one, plus 64 for a heavy attack or 128 for a bash."""
         with self.lock:
             arena, cid = self._in(session)
@@ -799,7 +812,7 @@ class World:
             me['ward'] = round(me['shield'][0]) if now < me['shield'][1] else 0
             return (me,
                     [(i, p['name'], p['pos'], int(p['back'] is not None) | arena.showing(p) << 1
-                      | int(now < p['rolled'] + arena.ROLL_TIME) << 6, p['act'],
+                      | int(now < p['rolled'] + arena.ROLL_TIME) << 6 | int(p['line'] is not None) << 7, p['act'],
                       p.get('look', (0, 0)) + p['body']['looks'], p['spell'])
                      for i, p in sorted(arena.players.items())],
                     [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp),
@@ -807,7 +820,8 @@ class World:
                       | (eso_creatures.SPOILS if (cid, c.id) in arena.spoils else 0),
                       c.seq, c.move,
                       (int(c.spot[0]), int(c.spot[1])) if c.state == eso_creatures.WINDUP else None)
-                     for c in arena.sim.creatures.values()], arena.fields)
+                     for c in arena.sim.creatures.values()], arena.fields,
+                    [(c.id, c.type, c.name, c.pet, c.max_hp) for c in arena.sim.pets.values()])
 
     def start(self):
         self._thread = threading.Thread(target=self._run, daemon=True)

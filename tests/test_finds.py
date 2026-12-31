@@ -137,6 +137,7 @@ class FishingTest(unittest.TestCase):
         left = self.arena.finds.left[1]
         for n in range(left):
             _, wait, on, more = self.do('cast', 1, 'worms')
+            self.assertTrue(self.world.state('a')[1][0][3] & 128)        # others see the line in the water
             self.assertEqual((on, more), (3000, left - n))
             self.clock += wait / 1000 + 1
             self.assertEqual(self.do('reel')[:2], ('Longfin', 1))

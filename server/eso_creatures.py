@@ -26,6 +26,7 @@ import struct
 IDLE, WALK, CHASE, ATTACK, STAGGER, DEAD, WINDUP, STUN, RETURN = range(9)
 CROUCH, BLOCK, DRAWN, SPRINT, CHARGE = 1, 2, 4, 8, 16      # player stance flags; DRAWN only shows
 OFF_BALANCE, SPOILS = 16, 32          # added to the state number sent to clients
+PETS = 60000            # numbers from here on are helpers that players have called
 CELL = 10                 # one walk-grid cell = 1 m
 AGGRO, LEASH, GIVE_UP = 120, 450, 300
 SNEAK_FRONT, SNEAK_SIDE, SNEAK_BEHIND = 100, 50, 0   # how near a crouched player is noticed
@@ -151,6 +152,7 @@ class Creature:
         self.off, self.steady = 0.0, 0.0    # Off Balance until; cannot be again until
         self.slow, self.firm = (1.0, 0.0), 0.0      # (share of its speed, until); cannot be stunned by skills until
         self.marks = {}         # {what: (kind, percent, until)} put on it by skills
+        self.pet = 0            # the player who called it, see Sim.summon
         self.move, self.spot, self.calm = 0, (self.x, self.z), 0.0   # move: 0 = plain attack
 
 
@@ -183,7 +185,10 @@ class Sim:
         self.pools = []                     # [creature, move, (x, z), y, ends, next hit]
         self.hidden = set()                 # players nobody sees, set by the caller
         self.outlaws, self.suspects, self.stops = set(), set(), {}      # whom guards kill, whom they stop, {who was stopped: by which}
+        self.struck = {}                    # {player or -pet: who hit it last}, for the caller to take
+        self.pets, self.bites = {}, []      # {number: creature} called by players; (owner, pet, prey or 0, blow) for the caller to carry out
         self.fooled = lambda c, pid: False  # set by the caller: does this creature take the player for a friend?
+        self.navs = [n for n in (self.nav, below, above) if n]
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
         kin = [c.kin for c in self.creatures.values() if c.hostile]
         self.single = {k for k in kin if kin.count(k) == 1}
@@ -247,10 +252,82 @@ class Sim:
         c.y = c.nav.height(c.x, c.z, c.y)
         return True
 
+    # -- helpers that players call ------------------------------------------------------------
+
+    def owner(self, target):
+        """Creatures hunt players by their number and pets by minus theirs."""
+        pet = self.pets.get(-target) if target < 0 else None
+        return pet.pet if pet else target
+
+    def summon(self, pid, spec, pos, ends, late=0.0):
+        """A helper for a player. spec: "look", "blows" (each with range, wait, maybe size, heal, once) and health. Stays until ends."""
+        n = next(i for i in range(PETS, 65000) if i not in self.creatures)
+        c = Creature(n, {'type': spec['look'], 'name': spec.get('name', ''), 'pos': [v / 10 for v in pos], 'health': spec.get('health', 60), 'run': 8.5, 'stroll': 5})
+        c.pet, c.ends, c.blows, c.prey, c.late = pid, ends, [dict(b, at=0.0) for b in spec['blows']], 0, self.now + late
+        self.creatures[n] = self.pets[n] = c
+        self._beside_owner(c, pos)
+        return c
+
+    def dismiss(self, c):
+        self.creatures.pop(c.id, None)
+        self.pets.pop(c.id, None)
+        for o in self.creatures.values():
+            if o.target == -c.id:
+                o.target = c.pet if o.state not in (DEAD, RETURN) else 0
+
+    def _beside_owner(self, c, pos):
+        for nav in self.navs:
+            at = nav.cell(pos[0] + 15, pos[2] + 15) if nav.cells else None
+            if at and abs(nav.cells[at] - pos[1]) < 40:
+                c.nav, c.x, c.z, c.y, c.path = nav, at[0] * CELL + CELL / 2, at[1] * CELL + CELL / 2, nav.cells[at], []
+                return
+        c.nav, (c.x, c.y, c.z), c.path = self.nav, pos, []
+
+    def _serve(self, c, players, dt, now):
+        """A pet's moment: strike or heal when it can, run to its prey, else stay with its owner."""
+        p = players.get(c.pet)
+        if p is None or now >= c.ends or c.hp <= 0:
+            return self.dismiss(c)
+        far = self.gap(c, p[0], p[2])
+        if far > 350 or abs(p[1] - c.y) > 80:
+            self._beside_owner(c, p)
+        prey = self.creatures.get(c.prey)
+        if prey is None or not prey.hostile or prey.state in (DEAD, RETURN) or self.gap(prey, p[0], p[2]) > 300:
+            near = [(self.gap(o, c.x, c.z), o.id) for o in self.creatures.values() if o.hostile and o.state not in (DEAD, RETURN) and self.owner(o.target) == c.pet]
+            c.prey = min(near)[1] if near else 0
+            prey = self.creatures.get(c.prey)
+        if now < c.late or c.state == ATTACK and c.timer > 0:
+            return
+        for i, b in enumerate(c.blows):
+            if now < b['at'] or not b.get('heal') and (prey is None or self.gap(prey, c.x, c.z) > b['range'] * 10 + prey.reach or abs(prey.y - c.y) > 40):
+                continue
+            if b.get('heal') and not prey and not b.get('needed'):
+                continue
+            b['at'] = now + b['wait']
+            for o in c.blows:       # one after the other
+                o['at'] = max(o['at'], now + 1.0)
+            if prey:
+                self._face(c, prey.x, prey.z)
+            self._enter(c, ATTACK, 0.8)
+            c.move, c.seq = 0, (c.seq + 1) % 256
+            self.bites.append((c.pet, c.id, 0 if b.get('heal') else prey.id, b))
+            if b.get('once'):
+                c.ends = now + 0.9
+            return
+        reach = max([b['range'] * 10 for b in c.blows if not b.get('heal')], default=0)
+        if prey and reach and self.gap(prey, c.x, c.z) > max(reach * 0.8, 20):
+            c.state = CHASE
+            self._travel(c, prey.x, prey.z, c.run, dt, now)
+        elif not prey and far > 35:
+            c.state = CHASE if far > 60 else WALK
+            self._travel(c, p[0], p[2], c.run if far > 60 else c.stroll, dt, now)
+        else:
+            c.state = IDLE
+
     def lose(self, pid):
         """The player went through a door: nobody follows."""
         for c in self.creatures.values():
-            if c.target == pid and c.state != DEAD:
+            if self.owner(c.target) == pid and c.state != DEAD:
                 self._give_up(c)
 
     def _rise(self, c):
@@ -301,7 +378,7 @@ class Sim:
         return SNEAK_FRONT if off < math.pi / 4 else SNEAK_SIDE if off < math.pi * 0.65 else SNEAK_BEHIND
 
     def hunts(self, pid):
-        return any(c.target == pid and c.state not in (DEAD, RETURN) for c in self.creatures.values())
+        return any(self.owner(c.target) == pid and c.state not in (DEAD, RETURN) for c in self.creatures.values())
 
     def noticed(self, pid, p):
         """0 unseen, 1 close to being seen, 2 hunted."""
@@ -309,7 +386,7 @@ class Sim:
         for c in self.creatures.values():
             if not c.hostile or c.state in (DEAD, RETURN):
                 continue
-            if c.target == pid:
+            if self.owner(c.target) == pid:
                 return 2
             if (self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(pid, 0)) + 40 and abs(p[1] - c.y) < 60
                     and not self.fooled(c, pid)):
@@ -350,6 +427,7 @@ class Sim:
         taken = 0.5 if guard else 1
         if guard:
             self.blocked.append(pid)
+        self.struck[pid] = c.id
         hits.append((pid, c.damage * power * taken * self.marked(c, 'dealt'), 0 if guard else hold))
         return bool(guard and block)
 
@@ -512,9 +590,13 @@ class Sim:
         """players: {id: (x, y, z)} of living players.
         Returns [(player id, damage, seconds held in place)]."""
         hits, self.now = [], now
+        players = {**players, **{-c.id: (c.x, c.y, c.z) for c in self.pets.values() if now >= c.late}}
         self._burn(now, players, hits)
-        for c in self.creatures.values():
+        for c in list(self.creatures.values()):
             c.timer -= dt
+            if c.pet:
+                self._serve(c, players, dt, now)
+                continue
             if c.state == DEAD:
                 if c.timer <= 0 and c.called:
                     self._hide(c)
@@ -580,7 +662,13 @@ class Sim:
                     self._enter(c, IDLE, 0 if c.once else self.rng.uniform(3, 9))
             elif c.timer <= 0:
                 self._stroll(c)
-        return hits
+        for pid, amount, _ in hits:
+            if pid < 0 and -pid in self.pets:
+                pet = self.pets[-pid]
+                pet.hp -= amount
+                if pet.hp <= 0:
+                    self.dismiss(pet)
+        return [h for h in hits if h[0] > 0]
 
     def catch(self, creature_id, pos):
         """Pick a butterfly out of the air. Returns its kin, None if there is none to be had here."""
@@ -624,6 +712,9 @@ class Sim:
             return 0
         unaware = not c.target
         dealt = min(c.hp, max(1, int(amount * self.marked(c, 'taken'))))
+        for pet in self.pets.values():
+            if pet.pet == pid:
+                pet.prey = c.id
         c.hp -= dealt
         c.by.add(pid)
         if unaware:

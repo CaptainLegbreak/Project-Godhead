@@ -91,6 +91,8 @@ class AccountStore:
         for column in ('sex', 'look', 'world'):     # saves made before these existed
             if column not in have:
                 self.db.execute(f'ALTER TABLE characters ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0')
+        if 'gear' not in have:
+            self.db.execute("ALTER TABLE characters ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
         self.db.commit()
         self._lock = threading.RLock()
 
@@ -166,6 +168,12 @@ class AccountStore:
     def get_character(self, char_id):
         r = self.db.execute("SELECT * FROM characters WHERE id=?", (char_id,)).fetchone()
         return dict(r) if r else None
+
+    @_locked
+    def set_shown(self, char_id, level, gear):
+        """What the character list shows. gear: the models of worn things, see Growth.body."""
+        self.db.execute("UPDATE characters SET level=?, gear=? WHERE id=?", (level, ' '.join(map(str, gear)), char_id))
+        self.db.commit()
 
     @_locked
     def set_level(self, char_id, level):

@@ -92,6 +92,9 @@ def _pack_char(w, c):
     eso_transport.write_str(w, c['zone'])
     w.u8(c['slot'])
     w.u8(c['sex']).u8(c['look']).u16(c['world'])
+    gear = [int(v) for v in c['gear'].split()]
+    for i in range(9):          # what is worn, as the state message has it for others
+        w.u16(gear[i] if i < len(gear) else 0)
 
 
 @registry.handler(CHAR_LIST, 'character_list')
@@ -215,7 +218,7 @@ def parse_character_list(payload):
         sex, look, world = r.u8(), r.u8(), r.u16()
         out.append({'id': cid, 'name': name, 'race': race, 'cls': cls,
                     'alliance': alliance, 'level': level, 'zone': zone, 'slot': slot,
-                    'sex': sex, 'look': look, 'world': world})
+                    'sex': sex, 'look': look, 'world': world, 'gear': [r.u16() for _ in range(9)]})
     return out
 
 

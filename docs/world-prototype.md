@@ -57,7 +57,7 @@ positions are signed 32-bit, 0.1 m.
 | Opcode | Request | Reply after the leading ok byte |
 |---|---|---|
 | `0x7003` | `u32` world number | position, then `u16` count of (`u16` id, type, name, `u8` hostile, `u16` health) |
-| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, 2 and 4 together 0-2 for unseen / nearly seen / hunted, 8 out of breath), `u8` news counter (ask for the journal when it changes), `u8` stamina, `u8` things counter (ask `0x700A` again when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, `u8` blow counter, plus 64 for a heavy attack or 128 for a bash, `u8` race in the order of `eso_accounts.RACES`, `u8` sex * 16 + look); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, plus 16 while Off Balance and 32 while something of yours lies on the body, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
+| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, 2 and 4 together 0-2 for unseen / nearly seen / hunted, 8 out of breath), `u8` news counter (ask for the journal when it changes), `u8` stamina, `u8` things counter (ask `0x700A` again when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, 128 fishing, `u8` blow counter, plus 64 for a heavy attack or 128 for a bash, `u8` race in the order of `eso_accounts.RACES`, `u8` sex * 16 + look); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, plus 16 while Off Balance and 32 while something of yours lies on the body, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
 | `0x7005` | `u16` creature id, 0 for a blow at the air, `u8` 1 if heavy | `u16` damage dealt, 0 for a miss |
 | `0x700A` | none | locks: `u8` count, names; chests: `u16` count, each `u16` id, position, `u8` lock, `u8` 0 locked / 1 being picked / 2 open; traders: `u16` count, each name, `u8` count of wares, each id, name, text, `u16` price |
 | `0x700B` | `u8` verb, `u16` number, item id, person's name | `u8` verb, `u8` 1 if it worked, text or reason, three `u16` |
@@ -148,18 +148,20 @@ and a `u32`, the skill cast last (0 after a weapon attack).
 
 `eso_skills.py` carries out `skills.json` from the data folder, which the operator's own files are turned into: lines with the experience each
 rank needs, and skills as lists of parts. A part says what (`hit`, `heal`, `shield`, `buff`, `bonus`, `stun`, `root`, `snare`, `knockback`, `off`,
-`restore`, `block`, `cap`, `hide`), where (`target`, `self`, `around`, `ground`), how strongly, how wide, for how long and how often. Without the
+`restore`, `block`, `cap`, `hide`, `struck`, `summon`, `rage`, `storm`, `raise`), where (`target`, `self`, `around`, `ground`), how strongly, how wide, for how long and how often. Without the
 file nobody has skills and everything else works.
 
 - **Learning:** one point a level and one for three skyshards. `learn` (0, or 1 and 2 for a morph; the skill) and `slot` (place 0-5; the skill, 0 for none). Place 5 is for ultimates.
 - **Growing:** a tenth of a character's experience goes to the line of each skill on the bar, to the skill, and to the line of the weapon in hand (ours). A skill can morph at rank IV.
 - **Casting:** `skill` (place; "creature x y z"). The server checks weapon, cost, range, target and one second between casts, and works off what comes later by a timetable.
 - **Worth:** a strength of 1 is 360 of a foe's 140-400 hit points (ours, so that a light attack is 18) and 136 for a player's 100. Critical hits 10%, half as much again.
+- **Helpers:** `summon` adds a creature (numbers from 60000) that follows its owner, strikes what the owner strikes, draws foes and can be killed; its `blows` say how far, how hard and how often. `again` is what a second cast does while it is there. `struck` waits for the next blow at the caster; `storm` replaces weapon attacks for 25 ultimate each.
 - Named effects have the values players measured; resistance and flat damage are turned into percent for an ordinary fight. An area reaches six foes.
 
 The own record in `0x7004` goes on after the counter of things with `u8` magicka, `u16` ultimate, `u8` shield, `u8` speed in percent, `u16` heat,
 `u32` bounty, `u16` the guard who has stopped you, `u8` seconds left to answer. The message ends with `u8` patches of ground, each `i32` x, y, z,
-`u16` radius, `u8` 1 harm or 2 healing. The journal ends with the class, `u16` points left, `u8` skyshards found, the lines (`u8` count, `u16` id, `u32`
+`u16` radius, `u8` 1 harm or 2 healing; then `u8` helpers and `u8` whether Overload is on, and for each helper `u16` number, `u64` owner, `u16` health,
+its look and name. The journal ends with the class, `u16` points left, `u8` skyshards found, the lines (`u8` count, `u16` id, `u32`
 experience), what is known (`u16` count, `u32` id, `u8` morph or rank less one, `u32` experience) and six `u32` for the bar.
 
 ### Crime

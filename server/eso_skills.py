@@ -20,6 +20,8 @@ GAIN = 0.1                      # share of a character's experience that goes to
 SLOTS, ULTIMATE = 6, 5          # five skills and the ultimate, which has the last place
 WAIT, LATE = 1.0, 0.15          # between two casts; how early one may arrive
 ULT_MAX, ULT_FLOW, ULT_FOR = 500, 3.0, 9.0
+STORM = 25                      # ultimate a blow costs while hands are full of lightning (Overload)
+PET_HEALTH = 60                 # of the 100 a player has; ours
 CRIT, CRIT_MORE = 0.10, 0.5
 FULL = 12000                    # stamina or magicka of a bare character, 100 here
 FLY = 400.0                     # units per second for an arrow or a bolt
@@ -296,6 +298,16 @@ class Casting:
         cost = spec['cost'] if ultimate else spec['cost'] * 100 / FULL * self.times(might, 'cost')
         if p[pool] < cost:
             raise ItemError({'ult': 'not enough ultimate', 'st': 'not enough stamina', 'mg': 'not enough magicka'}[pool])
+        call = next((q for q in spec['parts'] if q['do'] == 'summon'), None)
+        parts = spec['parts']
+        if call and call.get('again') and any(c.who == call['who'] for c in self.pets_of(cid)):
+            parts = call['again']           # the helper is there already: it shows what it can
+            spec = dict(spec, parts=parts, cost=call.get('price', spec['cost']), range=28)
+            ultimate = 0 < spec['cost'] <= ULT_MAX
+            pool = 'ult' if ultimate else pool
+            cost = spec['cost'] if ultimate else cost
+            if p[pool] < cost:
+                raise ItemError('not enough ultimate')
         aimed = any(q['at'] == 'target' and q['do'] != 'buff' for q in spec['parts'] if not q.get('if')) and spec['range']
         if not spec['range'] and c is not None and self.sim.gap(c, p['pos'][0], p['pos'][2]) > 70:
             c, target = None, 0
@@ -318,11 +330,11 @@ class Casting:
         p.update(cast=max(now + WAIT, at + 0.2), act=(p['act'] + 1) % 64, spell=spec['id'], charge=None)
         if spec.get('cast'):
             p['busy'] = at
-        for q in spec['parts']:
+        for q in parts:
             wait = q.get('delay', 0)
             if any(o['do'] == 'leap' for o in spec['parts']) and q['do'] != 'leap':
                 wait += 0.35
-            elif q['at'] == 'target' and c is not None and spec['range'] > 8:
+            elif q['at'] == 'target' and c is not None and spec['range'] > 8 and q['do'] != 'summon':
                 wait += self.sim.gap(c, p['pos'][0], p['pos'][2]) / FLY
             left = max(1, round(q['over'] / q['tick'])) if 'over' in q and 'tick' in q else 1
             self._later(at + wait + (q['tick'] if left > 1 and q['at'] == 'target' else 0), cid, q, target, spot, left, strength)
@@ -355,6 +367,11 @@ class Casting:
             c = self.sim.creatures.get(target)
             return [c] if c is not None and c.hostile and c.state not in (eso_creatures.DEAD, eso_creatures.RETURN) else []
         x, y, z = spot if q['at'] == 'ground' else p['pos']
+        if q['at'] == 'pet':
+            pets = self.pets_of(p['id'])
+            if not pets:
+                return []
+            x, y, z = pets[0].x, pets[0].y, pets[0].z
         r, turn, out = q.get('size', 5) * 10, q.get('angle'), []
         ahead = self.sim.creatures.get(target)
         for c in self.sim.creatures.values():
@@ -367,6 +384,52 @@ class Casting:
                     continue
             out.append(c)
         return out[:6] if q['at'] != 'target' else out        # areas reach six at most, as in the game
+
+    # -- helpers, and what happens when one is struck ------------------------------------------
+
+    def pets_of(self, cid):
+        return [c for c in self.sim.pets.values() if c.pet == cid]
+
+    def dismiss(self, cid):
+        for c in self.pets_of(cid):
+            self.sim.dismiss(c)
+
+    def _summon(self, cid, p, q, strength, now):
+        for c in self.pets_of(cid):
+            if c.who == q['who'] or not q['for'] and c.ends == math.inf:       # one of a kind, and one that stays
+                self.sim.dismiss(c)
+        c = self.sim.summon(cid, {'look': q['look'], 'name': q.get('name', ''), 'blows': q['blows'], 'health': PET_HEALTH * p['body']['hp'] / 100},
+                            p['pos'], now + q['for'] + q.get('late', 0) if q['for'] else math.inf, q.get('late', 0))
+        c.who, c.strength, c.rage = q['who'], strength, (0, 0.0)
+
+    def react(self, now):
+        """What pets have done, and what lies in wait for whoever strikes a player."""
+        bites, self.sim.bites = self.sim.bites, []
+        for cid, pet, prey, b in bites:
+            p, c = self.players.get(cid), self.sim.pets.get(pet)
+            if p is None or c is None:
+                continue
+            part = {'do': 'heal' if b.get('heal') else 'hit', 'power': b['power'] * (1 + c.rage[0] / 100 * (now < c.rage[1])), 'at': 'self' if b.get('heal') else 'target'}
+            if b.get('size'):
+                part.update(size=b['size'], at='self' if b.get('heal') else 'ground')
+            foe = self.sim.creatures.get(prey)
+            spot = (c.x, c.y, c.z) if b['range'] < 8 or foe is None else (foe.x, foe.y, foe.z)
+            wait = 0.35 + (self.sim.gap(foe, c.x, c.z) / FLY if foe and b['range'] > 8 else 0)
+            self._later(now + wait, cid, part, prey, spot, 1, c.strength)
+            if b.get('also'):
+                self._later(now + wait, cid, {'do': 'buff', 'what': b['also'], 'for': 8, 'at': 'target'}, prey, spot, 1, 1)
+        struck, self.sim.struck = self.sim.struck, {}
+        for cid, by in struck.items():
+            p = self.players.get(cid)
+            for w in list(p['wards']) if p else ():
+                if now >= w['ends']:
+                    p['wards'].remove(w)
+                elif now >= w['next']:
+                    w['next'] = now + w['part'].get('every', 0.5)
+                    if w['part'].get('once'):
+                        p['wards'].remove(w)
+                    for q in w['part']['parts']:
+                        self._later(now + q.get('delay', 0), cid, q, by, p['pos'], 1, w['strength'])
 
     def _amount(self, p, q, strength):
         return q.get('power', 0) * strength * p['body']['force']
@@ -387,6 +450,19 @@ class Casting:
                 if q.get('if') == 'low' and c.hp > 0.2 * c.max_hp:
                     continue
                 self.hurt(cid, p, c, self._amount(p, q, strength) * self.UNIT, now, might)
+        elif do == 'summon':
+            self._summon(cid, p, q, strength, now)
+        elif do == 'rage':
+            for c in self.pets_of(cid):
+                c.rage = q['by'], now + long
+        elif do == 'struck':
+            p['wards'] = [w for w in p['wards'] if w['part'] is not q] + [{'part': q, 'ends': now + long, 'next': now, 'strength': strength}]
+        elif do == 'storm':
+            p['storm'] = None if p['storm'] else q
+        elif do == 'raise':
+            for o in self.players.values():
+                if o['back'] is not None and apart(o['pos'], spot) <= q['size'] * 10:
+                    o.update(back=None, hp=q['own'] * o['body']['hp'], held=0.0)
         elif do in ('heal', 'shield'):
             for i, o in self.players.items():
                 if i != cid and (do == 'shield' or 'size' not in q or apart(o['pos'], spot if q['at'] == 'ground' else p['pos']) > q['size'] * 10):
@@ -398,7 +474,7 @@ class Casting:
                     o['hp'] = min(o['body']['hp'], o['hp'] + n * self.times(self.might(p, now), 'healing'))
                 else:
                     o['shield'] = (max(n, o['shield'][0] if now < o['shield'][1] else 0), now + long)
-        elif q['at'] == 'target' or do in ('stun', 'fear', 'root', 'snare', 'knockback', 'off') or do == 'buff' and q['what'].split()[-1] in MARKED:
+        elif q['at'] in ('target', 'pet') or do in ('stun', 'fear', 'root', 'snare', 'knockback', 'off') or do == 'buff' and q['what'].split()[-1] in MARKED:
             for c in self._whom(p, q, target, spot):
                 self.sim.wake(c, cid)
                 if do == 'taunt':
