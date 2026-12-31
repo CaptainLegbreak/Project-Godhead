@@ -38,7 +38,7 @@ LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
 LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free
 LOCAL_THINGS = 0x700A       # chests and traders of this world
 LOCAL_DEED = 0x700B         # loot, pick a lock, drink, trade: see DEEDS
-DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door', 'find', 'wear', 'strip', 'grow', 'cast', 'reel', 'catch', 'learn', 'slot', 'skill', 'pay', 'flee')
+DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door', 'find', 'wear', 'strip', 'grow', 'cast', 'reel', 'catch', 'learn', 'slot', 'skill', 'pay', 'flee', 'eye', 'pocket')
 
 registry = eso_transport.Registry('region')
 
@@ -125,7 +125,7 @@ def on_world(session, msg):
         w.u16(c.id)
         eso_transport.write_str(w, c.type)
         eso_transport.write_str(w, c.name)
-        w.u8(int(c.hostile)).u16(c.max_hp)
+        w.u8(2 if c.citizen else int(c.hostile)).u16(c.max_hp)
     session.send(msg.stream_id, LOCAL_WORLD, w.bytes())
 
 

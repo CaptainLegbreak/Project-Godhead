@@ -21,6 +21,7 @@ import json
 import math
 import os
 import random
+import zlib
 import struct
 
 IDLE, WALK, CHASE, ATTACK, STAGGER, DEAD, WINDUP, STUN, RETURN = range(9)
@@ -29,6 +30,7 @@ OFF_BALANCE, SPOILS = 16, 32          # added to the state number sent to client
 PETS = 60000            # numbers from here on are helpers that players have called
 CELL = 10                 # one walk-grid cell = 1 m
 AGGRO, LEASH, GIVE_UP = 120, 450, 300
+SCARED = 12.0           # seconds a citizen runs after the last blow (ours)
 SNEAK_FRONT, SNEAK_SIDE, SNEAK_BEHIND = 100, 50, 0   # how near a crouched player is noticed
 CALL = 100                # kin this close join a fight
 RUN, STROLL = 67, 14      # units per second
@@ -114,6 +116,11 @@ class Nav:
         return []
 
 
+def hash_yaw(spec):
+    """Which way somebody stands of whom nobody knows it: always the same."""
+    return (zlib.crc32(str(spec.get('name')).encode()) % 628) / 100
+
+
 class Creature:
     def __init__(self, cid, spec):
         self.id = cid
@@ -128,7 +135,7 @@ class Creature:
         self.within = float(spec.get('hit_within', self.reach / 10 + 0.7)) * 10     # how far a plain blow lands
         self.home = tuple(float(v) * 10 for v in spec['pos'])
         self.x, self.y, self.z = self.home
-        self.yaw, self.state, self.timer = 0.0, IDLE, 0.0
+        self.state, self.timer = IDLE, 0.0
         self.target, self.seq, self.hit_done = 0, 0, True
         self.path, self.repath = [], 0.0
         self.nav = None         # the walk grid it is on, chosen by the Sim
@@ -143,6 +150,10 @@ class Creature:
         self.stand_off = float(spec.get('stand_off', 0)) * 10   # archers stop this far away
         self.polite = bool(spec.get('polite', False))           # stops for a player close by
         self.law = bool(spec.get('law', False))                 # a guard, see eso_justice
+        self.citizen = bool(spec.get('citizen', False))         # harms nobody, but can be robbed and struck; runs from whoever does
+        self.pocket = int(spec.get('pocket', 1))                # how hard its pockets are to pick, 1 to 3
+        self.scared, self.stand = 0.0, float(spec.get('yaw') or 0) or (hash_yaw(spec) if self.citizen else 0.0)
+        self.yaw = self.stand
         self.catch = bool(spec.get('catch', False))             # can be picked out of the air
         self.shy, self.den = bool(spec.get('shy', False)), self.home       # runs from players, but not far from where it lives
         self.route = [(float(x) * 10, float(z) * 10) for x, z in spec.get('route', [])]
@@ -181,6 +192,7 @@ class Sim:
         self.stance, self.now = {}, 0.0     # {player id: flags}, set by the caller
         self.dodging = set()                # players in the middle of a roll, set by the caller
         self.blocked = []                   # players who stopped a hit, once per hit, for the caller to take
+        self.wronged = []                   # (player, citizen, whether it died), for the caller to take
         self.fallen = []                    # (kin, players who hit it, creature), for the caller to take
         self.pools = []                     # [creature, move, (x, z), y, ends, next hit]
         self.hidden = set()                 # players nobody sees, set by the caller
@@ -202,7 +214,7 @@ class Sim:
                 if at and abs(other.cells[at] - c.home[1]) < 40:
                     c.nav = other
             cell = c.nav.cell(c.x, c.z, 8)
-            if c.nav.cells and cell:
+            if c.nav.cells and cell and not c.citizen:
                 c.x, c.z = cell[0] * CELL + CELL / 2, cell[1] * CELL + CELL / 2
                 c.y = c.nav.height(c.x, c.z, c.y)
                 c.home = (c.x, c.y, c.z)
@@ -331,7 +343,7 @@ class Sim:
                 self._give_up(c)
 
     def _rise(self, c):
-        c.hp, (c.x, c.y, c.z) = c.max_hp, c.home
+        c.hp, (c.x, c.y, c.z), c.yaw = c.max_hp, c.home, c.stand if c.citizen else c.yaw
         c.target, c.leg, c.off, c.steady, c.slow, c.firm = 0, 0, 0.0, 0.0, (1.0, 0.0), 0.0
         c.marks.clear()
         c.by.clear()
@@ -572,6 +584,19 @@ class Sim:
         self._enter(c, RETURN, 5)
         return True
 
+    def _panic(self, c, t, dt, now):
+        """A citizen under attack runs, and goes back when it has been left alone for a while."""
+        if c.state in (STAGGER, STUN):
+            if c.timer <= 0:
+                self._enter(c, CHASE)
+        elif t is None or now > c.scared:
+            self._give_up(c)
+        elif c.goal is c.home or self.gap(c, c.goal[0], c.goal[2]) < 10 or not self._travel(c, c.goal[0], c.goal[2], c.run, dt, now):
+            spots = [(c.x + math.sin(a) * 200, c.z + math.cos(a) * 200) for a in (self.rng.uniform(0, math.tau) for _ in range(8))]
+            spots = [q for q in spots if not c.nav.cells or c.nav.cell(*q, 8)] or [(c.home[0], c.home[2])]
+            x, z = max(spots, key=lambda q: math.hypot(q[0] - t[0], q[1] - t[2]))
+            c.goal, c.path = (x, c.y, z), []
+
     def _stroll(self, c):
         if c.once and c.leg == len(c.route):
             c.away = True
@@ -607,6 +632,9 @@ class Sim:
                 self._hide(c)       # its fight is over
                 continue
             t = players.get(c.target)
+            if c.citizen and c.target:
+                self._panic(c, t, dt, now)
+                continue
             if c.hostile and c.state in (IDLE, WALK) and now >= c.calm:
                 near = [(self.gap(c, p[0], p[2]), i) for i, p in players.items()
                         if self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(i, 0))
@@ -646,6 +674,8 @@ class Sim:
                     there = True
                 if there:
                     c.calm = now + CALM
+                    if c.citizen:
+                        (c.x, c.y, c.z), c.yaw = c.home, c.stand
                     self._enter(c, IDLE, self.rng.uniform(1, 3))
             elif c.shy and self._flee(c, players):
                 pass
@@ -708,7 +738,7 @@ class Sim:
 
     def wound(self, c, pid, amount):
         """Hit points off a creature. Returns how many."""
-        if not c.hostile or c.state in (DEAD, RETURN):
+        if not (c.hostile or c.citizen) or c.state in (DEAD, RETURN):
             return 0
         unaware = not c.target
         dealt = min(c.hp, max(1, int(amount * self.marked(c, 'taken'))))
@@ -717,6 +747,10 @@ class Sim:
                 pet.prey = c.id
         c.hp -= dealt
         c.by.add(pid)
+        if c.citizen:
+            c.scared, c.goal = self.now + SCARED, c.home if unaware else c.goal
+            if unaware or c.hp <= 0:
+                self.wronged.append((pid, c.id, c.hp <= 0))
         if unaware:
             self._rouse(c, pid)
         if c.hp <= 0:
@@ -736,7 +770,7 @@ class Sim:
         """The same from any distance. heavy: many times as hard. self.punished tells whether it was a
         heavy attack on a creature that was Off Balance."""
         self.punished = False
-        if not c.hostile or c.state in (DEAD, RETURN):
+        if not (c.hostile or c.citizen) or c.state in (DEAD, RETURN):
             return 0
         stance, unaware = self.stance.get(player_id, 0), not c.target
         ambush = unaware and stance & CROUCH
@@ -757,13 +791,21 @@ class Sim:
             self._enter(c, STAGGER, 0.35)
         return dealt
 
+
+def citizens(place):
+    """People who can be robbed or struck stand in the list of people, and live in the world as creatures."""
+    return [dict(n, type=n['body'], health=n.get('health', 260), roam=0, run=5.5, kin='citizen', citizen=True)
+            for n in place.get('npcs', []) if n.get('citizen')]
+
+
 def load_specs(path, foes=None):
     """Spawns of one world, each filled in from the kinds.json beside it. foes: a file with what ESO's own
     records say about creatures of that name (tools/foes.py of the client); it wins unless a spawn is "tuned"."""
     if not path or not os.path.exists(path):
         return []
     with open(path, encoding='utf-8') as f:
-        specs = json.load(f).get('creatures') or []
+        place = json.load(f)
+    specs = (place.get('creatures') or []) + citizens(place)
     kinds, shared = {}, os.path.join(os.path.dirname(path), 'kinds.json')
     if os.path.exists(shared):
         with open(shared, encoding='utf-8') as f:

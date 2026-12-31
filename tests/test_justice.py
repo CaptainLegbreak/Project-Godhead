@@ -13,9 +13,10 @@ import eso_world
 
 ITEMS = {'items': {'lockpick': {'name': 'Pick', 'kind': 'tool', 'value': 4}, 'ring': {'name': 'Ring', 'kind': 'trophy', 'value': 9},
                    'edict': {'name': 'Edict', 'kind': 'potion', 'value': 1, 'pardon': 30}},
-         'starter': {'lockpick': 9}, 'loot': {'safebox': {'gold': [40, 40], 'items': [['ring', 1, 1, 1]]}}, 'wares': {'Smith': ['lockpick']},
+         'starter': {'lockpick': 9}, 'loot': {'safebox': {'gold': [40, 40], 'items': [['ring', 1, 1, 1]]}, 'pocket': {'one': [['ring', 1, 1, 1]]}, 'citizen': {'one': [['ring', 1, 1, 1]]}}, 'wares': {'Smith': ['lockpick']},
          'locks': [{'name': 'Simple', 'weight': 1, 'seconds': 25, 'force': 0, 'xp': 1}]}
-PLACE = {'npcs': [{'name': 'Olaf', 'role': 'Smith', 'pos': [20, 5, 26]}], 'safeboxes': [[21, 5, 20]],
+PLACE = {'npcs': [{'name': 'Olaf', 'role': 'Smith', 'pos': [20, 5, 26]},
+                  {'name': 'Una', 'body': 'una', 'pos': [200, 5, 200], 'yaw': 0.01, 'citizen': 'Farmer', 'pocket': 1}], 'spikes': [[300, 5, 300]], 'safeboxes': [[21, 5, 20]],
          'creatures': [{'type': 'guard', 'pos': [60, 5, 20], 'health': 1000, 'damage': 40, 'run': 6, 'polite': True, 'law': True}]}
 
 
@@ -127,6 +128,84 @@ class JusticeTest(unittest.TestCase):
     def test_pay_needs_a_guard(self):
         with self.assertRaises(eso_world.WorldError):
             self.do('pay')
+
+    # -- townspeople --------------------------------------------------------------------
+
+    def behind(self):
+        """Crouched behind Una, who looks along z."""
+        una = next(c for c in self.arena.sim.creatures.values() if c.citizen)
+        self.me.update(pos=(2000, 50, 1980), stance=ec.CROUCH)
+        self.tick(0.1)
+        return una
+
+    def test_the_chance_jumps_after_a_wait_and_shrinks_with_every_try(self):
+        una = self.behind()
+        words, both, wait, lasts = self.do('eye', una.id)
+        self.assertEqual((words, both >> 8, both & 255, wait, lasts), ('', 50, 75, 100, 25))
+        for _ in range(11):     # asked again and again, as the client does
+            self.clock += 1
+            words, both, wait, lasts = self.do('eye', una.id)
+        self.assertEqual((words, wait, lasts), ('', 0, 15))
+        with mock.patch.object(self.arena.sim.rng, 'random', lambda: 0.70):
+            self.assertEqual(self.do('pocket', una.id)[1], 1)       # 70 is within 75
+        self.assertEqual((self.world.bags.open(self.cid)['ring~'], self.law.open(self.cid)['bounty']), (1, 0))
+        self.assertEqual(self.do('eye', una.id)[0], 'Suspicious')
+        self.clock += 6
+        self.assertEqual(self.do('eye', una.id)[1], 45 << 8 | 70)
+
+    def test_caught_with_a_hand_in_the_pocket(self):
+        una = self.behind()
+        with mock.patch.object(self.arena.sim.rng, 'random', lambda: 0.70):
+            self.assertEqual(self.do('pocket', una.id)[1], 0)
+        self.assertEqual(self.law.open(self.cid)['bounty'], ej.THEFT)
+        self.clock += 30
+        self.assertEqual(self.do('eye', una.id)[0], 'Aware')        # it turned round
+        with self.assertRaises(eso_world.WorldError):
+            self.do('pocket', una.id)
+
+    def test_only_low_and_from_behind(self):
+        una = self.behind()
+        self.me['pos'] = (2000, 50, 2020)
+        self.assertEqual(self.do('eye', una.id)[0], 'Aware')
+        self.me.update(pos=(2000, 50, 1980), stance=0)
+        self.assertEqual(self.do('eye', una.id)[0], 'Aware')
+
+    def test_an_empty_pocket(self):
+        una = self.behind()
+        with mock.patch.object(self.arena.sim.rng, 'random', lambda: 0.0):
+            for _ in range(3):
+                self.do('pocket', una.id)
+                self.clock += 6
+        self.assertEqual(self.do('eye', una.id)[0], 'Empty')
+
+    def test_an_assault_makes_a_fugitive_and_the_victim_runs(self):
+        una = self.behind()
+        self.me['stance'] = 0
+        self.assertGreater(self.world.strike('a', una.id), 0)
+        self.assertEqual((self.law.open(self.cid)['bounty'], self.law.level(self.cid)), (ej.ASSAULT, 3))
+        self.tick(4)
+        self.assertGreater(self.arena.sim.gap(una, 2000, 2000), 50)
+        self.tick(60)
+        self.assertEqual((una.x, una.z, una.hp, una.state), (2000, 2000, una.max_hp, ec.IDLE))
+
+    def test_murder_unseen_costs_nothing_but_the_body_is_not_yours(self):
+        una = self.behind()
+        una.hp = 1
+        self.world.strike('a', una.id)
+        self.assertEqual((una.state, self.law.open(self.cid)['bounty']), (ec.DEAD, 0))
+        self.do('loot')
+        self.assertEqual(self.world.bags.open(self.cid)['ring~'], 1)
+
+    def test_spikes_bite_once_each_time_they_come_out(self):
+        self.clock = 1000.0
+        self.me['pos'] = (3000, 50, 3000)
+        self.tick(1.9)
+        self.assertEqual(self.me['hp'], 100)
+        self.tick(1.9)
+        self.assertEqual(round(self.me['hp']), 65)
+        self.assertGreater(self.me['snare'], self.clock)
+        self.tick(4)
+        self.assertLess(self.me['hp'], 40)
 
 
 if __name__ == '__main__':

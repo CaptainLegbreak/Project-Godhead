@@ -3,6 +3,7 @@
 Coordinates are signed integer test units. This is an original research protocol,
 not a claim about ESO's retail world format or coordinate system.
 """
+import math
 import glob
 import json
 import os
@@ -41,6 +42,8 @@ class Arena(eso_skills.Casting):
     ROLL, ROLL_TIME, ROLL_AGAIN, ROLL_MORE = 34.0, 1.0, 4.0, 0.33
     BREAK_FREE, GUARD, BASH, SPRINT, SNEAK = 45.0, 15.0, 6.0, 4.0, 2.0
     HEAVY_BACK, WINDED = 19.0, 10.0
+    # ESO's Spike Trap (21940, 21943): 35 percent of one's health within 2.5 m, 2 seconds, rooted for 0.75, 25 percent slower for 5
+    SPIKES, STAB, SPIKE_SIZE, SNARED, SNARE = 2.0, 0.35, 25.0, 5.0, 0.75
 
     def __init__(self, number, spawn, specs, nav, chests=None, below=None, doors=(), above=None, blows=None):
         self.blows = blows or {}      # weapon -> how its attacks work, see BARE_HAND
@@ -52,6 +55,7 @@ class Arena(eso_skills.Casting):
         self.locks = {}       # door -> the part of a quest from which it opens; the way back out is always free
         self.players = {}
         self.chests = chests or eso_items.Chests([], 0, [])
+        self.traps = []       # middles of the spike traps, 0.1 m
         self.spoils = {}      # (player, creature) -> [gold, {item: count}] waiting on a body
 
     def join(self, cid, pos, name='', before=None, now=0.0, body=None):
@@ -81,7 +85,7 @@ class Arena(eso_skills.Casting):
             else:
                 rest = now - p['hurt'] > self.REGEN_DELAY and not self.sim.hunts(i)
                 might = self.might(p, now)
-                p['hp'] = min(p['body']['hp'], p['hp'] + self.REGEN * dt * (self.ST_REST if rest else 1) * self.times(might, 'hp'))
+                p['hp'] = min(p['body']['hp'], p['hp'] + self.REGEN * dt * (self.ST_REST if rest else 1) * self.times(might, 'hp') * (now >= p.get('bled', 0)))
                 p['mg'] = min(p['body']['mg'], p['mg'] + self.ST_REGEN * dt * (self.ST_REST if rest else 1) * self.times(might, 'mg') * self.times(might, 'flow'))
                 if now < p['flow']:
                     p['ult'] = min(eso_skills.ULT_MAX, p['ult'] + eso_skills.ULT_FLOW * dt * self.times(might, 'ult'))
@@ -99,6 +103,7 @@ class Arena(eso_skills.Casting):
             self.chests.release(cid)        # no picking locks under the blows
             if p['hp'] <= 0 and p['back'] is None:
                 p['back'] = now + self.DOWN
+        self.stab(now)
         self.react(now)
         self.work(now)
         blocked, self.sim.blocked = self.sim.blocked, []
@@ -109,6 +114,28 @@ class Arena(eso_skills.Casting):
         self.chests.tick(now, {i: (p['pos'], p['back'] is not None) for i, p in self.players.items()})
         for key in [k for k in self.spoils if self.sim.creatures[k[1]].state != eso_creatures.DEAD]:
             del self.spoils[key]            # the body is gone, and what was on it
+
+    # -- traps --------------------------------------------------------------------------
+
+    def out(self, now):
+        """Whether the spikes are out of the ground: for a while, then as long not (UESP)."""
+        return now % (2 * self.SPIKES) >= self.SPIKES
+
+    def stab(self, now):
+        """Whoever stands on a spike trap as the spikes come out, once each time. Neither guard nor roll helps."""
+        if not self.traps or not self.out(now):
+            return
+        turn = now // self.SPIKES
+        for p in self.players.values():
+            if p['back'] is None and p.get('stabbed') != turn and any(
+                    math.hypot(p['pos'][0] - x, p['pos'][2] - z) < self.SPIKE_SIZE and -5 < p['pos'][1] - y < 8 for x, y, z in self.traps):
+                p['stabbed'] = turn
+                p['hp'], p['hurt'] = max(0.0, p['hp'] - p['body']['hp'] * self.STAB), now
+                p['snare'], p['bled'] = now + self.SNARED, now + 6      # no health comes back for a while either
+                if now >= p['free']:
+                    p['held'], p['charge'] = now + 0.75, None
+                if p['hp'] <= 0:
+                    p['back'] = now + self.DOWN
 
     # -- stamina ------------------------------------------------------------------------
 
@@ -314,6 +341,7 @@ class World:
                 self.data_dir and os.path.join(self.data_dir, str(number), 'finds.json')))
             self.arenas[number].locks = {int(k): v for k, v in place.get('locks', {}).items()}
             self.people[number] = self._people(place)
+            self.arenas[number].traps = [tuple(v * 10 for v in at) for at in place.get('spikes', [])]
             self.traders[number] = {n['name']: self.items['wares'][n['role']] for n in place.get('npcs', [])
                                     if n.get('role') in self.items['wares']}
             self.log(f'world {number}: {len(specs)} creatures, '
@@ -336,6 +364,8 @@ class World:
         """Where everybody who can be spoken to stands, and during which part of a quest."""
         out = {}
         for n in place.get('npcs', []):
+            if n.get('citizen'):
+                continue        # these are creatures
             out.setdefault(n['name'], []).append((tuple(int(v * 10) for v in n['pos']), n.get('when')))
         return out
 
@@ -343,6 +373,9 @@ class World:
         """{name: [positions]} of the people this player sees."""
         out = {n: at for n, spots in self.people[arena.number].items()
                if (at := [p for p, when in spots if self.quests.sees(cid, when)])}
+        for c in arena.sim.creatures.values():
+            if c.citizen and not c.target and c.state in (eso_creatures.IDLE, eso_creatures.WALK) and self.quests.sees(cid, c.when):
+                out.setdefault(c.name, []).append((int(c.x), int(c.y), int(c.z)))
         for n, at in self.quests.lying(cid, arena.number).items():
             out[n] = out.get(n, []) + at
         return out
@@ -350,12 +383,18 @@ class World:
     def _settle(self, arena):
         """Kills since last time go into the books."""
         fallen, arena.sim.fallen = arena.sim.fallen, []
+        wronged, arena.sim.wronged = arena.sim.wronged, []
+        for cid, creature, died in wronged:     # whoever is still standing tells
+            if cid in arena.players and (not died or self._witnessed(arena, cid)):
+                self.law.crime(cid, time.monotonic(), eso_justice.MURDER if died else eso_justice.ASSAULT, True)
         for kin, by, creature in fallen:
             for cid in by:
                 if cid in arena.players:
-                    self.quests.killed(cid, arena.number, kin)
-                    self.growth.kill(cid, arena.sim.creatures[creature].max_hp)
-                    gold, items = eso_items.roll(self.items['loot'].get(kin, {}), arena.sim.rng)
+                    if not arena.sim.creatures[creature].citizen:
+                        self.quests.killed(cid, arena.number, kin)
+                        self.growth.kill(cid, arena.sim.creatures[creature].max_hp)
+                    gold, items = eso_items.roll(self.items['loot'].get('pocket' if kin == 'citizen' else kin, {}), arena.sim.rng)
+                    items = self._hot(items) if arena.sim.creatures[creature].citizen else items
                     if gold or items:       # everybody who fought it finds their own
                         arena.spoils[cid, creature] = [gold, items]
         arena.sim.call({cid: p['pos'] for cid, p in arena.players.items() if p['back'] is None},
@@ -405,7 +444,7 @@ class World:
                    'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
                    'buy': self._buy, 'touch': self._touch, 'door': self._door, 'find': self._find,
                    'cast': self._cast, 'reel': self._reel, 'catch': self._catch, 'wear': self._wear, 'strip': self._strip, 'grow': self._grow,
-                   'learn': self._learn, 'slot': self._slot, 'skill': self._skill, 'pay': self._pay_up, 'flee': self._no}.get(verb)
+                   'learn': self._learn, 'slot': self._slot, 'skill': self._skill, 'pay': self._pay_up, 'eye': self._eye, 'pocket': self._pocket, 'flee': self._no}.get(verb)
             if act is None:
                 raise WorldError('unknown deed')
             if item and item not in self.items['items']:
@@ -425,6 +464,8 @@ class World:
             gold, items = arena.spoils[key]
             left = self.bags.give(cid, gold, items)
             found += 1
+            if c.citizen:
+                self._steal(arena, cid, now)
             if left:
                 arena.spoils[key] = [0, left]
             else:
@@ -534,12 +575,38 @@ class World:
     def _hot(self, items):
         return {i + eso_justice.HOT if i + eso_justice.HOT in self.items['items'] else i: n for i, n in items.items()}
 
-    def _witnessed(self, arena, cid):
-        return self.law.seen(arena, [at for spots in self._around(arena, cid).values() for at in spots], cid)
+    def _witnessed(self, arena, cid, but=None):
+        return self.law.seen(arena, [at for spots in self._around(arena, cid).values() for at in spots], cid, but)
 
     def _steal(self, arena, cid, now):
         if self._witnessed(arena, cid):
             self.law.crime(cid, now)
+
+    def _mark(self, arena, cid, me, number):
+        c = arena.sim.creatures.get(number)
+        if c is None or not c.citizen or not self.quests.sees(cid, c.when):
+            raise WorldError('nobody is there')
+        return c, bool(me['stance'] & eso_creatures.CROUCH) and not arena.sim.hunts(cid)
+
+    def _eye(self, arena, cid, me, now, number, *_):
+        """The odds of picking a pocket: asked for while one is behind somebody."""
+        c, low = self._mark(arena, cid, me, number)
+        words, plain, good, wait, lasts = self.law.look(cid, c, me['pos'], low, now)
+        return words, plain << 8 | good, round(wait * 10), round(lasts * 10)
+
+    def _pocket(self, arena, cid, me, now, number, *_):
+        c, low = self._mark(arena, cid, me, number)
+        if eso_items.slots(self.bags.open(cid)) >= eso_items.SLOTS:
+            raise WorldError('You do not have enough space in your inventory to pickpocket.')
+        won = self.law.reach_in(cid, c, me['pos'], low, now, arena.sim.rng.random() * 100)
+        if self._witnessed(arena, cid, (int(c.x), int(c.y), int(c.z))) or not won:
+            self.law.crime(cid, now)
+        if not won:
+            c.yaw = math.atan2(me['pos'][0] - c.x, me['pos'][2] - c.z)
+            return "You've been caught pickpocketing.", 0, 0, 0
+        gold, items = eso_items.roll(self.items['loot'].get('pocket', {}), arena.sim.rng)
+        self.bags.give(cid, gold, self._hot(items))
+        return '', 1, 0, 0
 
     def _pay_up(self, arena, cid, me, now, *_):
         if not self.law.open(cid)['guard']:
@@ -805,8 +872,8 @@ class World:
             now = time.monotonic()
             me['flags'] = (int(now < me['held'])
                            | (arena.sim.noticed(cid, me['pos']) or int(bool(me['stance'] & eso_creatures.CROUCH) and self._witnessed(arena, cid))) << 1
-                           | int(me['winded']) << 3)
-            me['speed'] = round(100 * arena.times(arena.might(me, now), 'speed'))
+                           | int(me['winded']) << 3 | int(arena.out(now)) << 4)
+            me['speed'] = round(100 * arena.times(arena.might(me, now), 'speed') * (arena.SNARE if now < me.get('snare', 0) else 1))
             law = self.law.open(cid)
             me['law'] = round(law['heat']), law['bounty'], law['guard'], max(0, round(law['until'] - now)) if law['guard'] else 0
             me['ward'] = round(me['shield'][0]) if now < me['shield'][1] else 0

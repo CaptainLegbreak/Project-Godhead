@@ -57,7 +57,7 @@ positions are signed 32-bit, 0.1 m.
 | Opcode | Request | Reply after the leading ok byte |
 |---|---|---|
 | `0x7003` | `u32` world number | position, then `u16` count of (`u16` id, type, name, `u8` hostile, `u16` health) |
-| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, 2 and 4 together 0-2 for unseen / nearly seen / hunted, 8 out of breath), `u8` news counter (ask for the journal when it changes), `u8` stamina, `u8` things counter (ask `0x700A` again when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, 128 fishing, `u8` blow counter, plus 64 for a heavy attack or 128 for a bash, `u8` race in the order of `eso_accounts.RACES`, `u8` sex * 16 + look); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, plus 16 while Off Balance and 32 while something of yours lies on the body, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
+| `0x7004` | empty | own `u16` health, `u8` life counter, `u8` flags (1 held in place, 2 and 4 together 0-2 for unseen / nearly seen / hunted, 8 out of breath, 16 the spike traps are out), `u8` news counter (ask for the journal when it changes), `u8` stamina, `u8` things counter (ask `0x700A` again when it changes), position; players (`u64` id, name, position, `u8` flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, 128 fishing, `u8` blow counter, plus 64 for a heavy attack or 128 for a bash, `u8` race in the order of `eso_accounts.RACES`, `u8` sex * 16 + look); creatures (`u16` id, position, `i16` yaw in mrad, `u16` health, `u8` state, plus 16 while Off Balance and 32 while something of yours lies on the body, `u8` attack counter, `u8` move, and during a warning the marked `i32` x and z) |
 | `0x7005` | `u16` creature id, 0 for a blow at the air, `u8` 1 if heavy | `u16` damage dealt, 0 for a miss |
 | `0x700A` | none | locks: `u8` count, names; chests: `u16` count, each `u16` id, position, `u8` lock, `u8` 0 locked / 1 being picked / 2 open; traders: `u16` count, each name, `u8` count of wares, each id, name, text, `u16` price |
 | `0x700B` | `u8` verb, `u16` number, item id, person's name | `u8` verb, `u8` 1 if it worked, text or reason, three `u16` |
@@ -171,7 +171,22 @@ somebody sees it: anybody within 15 m with a clear view, 3 m if the thief crouch
 bounty and wait 20 s: `pay` takes the bounty and everything stolen, `flee`, silence and walking off make a fugitive, whom they kill on sight and
 then rob. They cannot be hurt. Heat fades within a minute, a bounty by 5 every 3 minutes, away or not. Stolen things have `~` at the end of their
 id; merchants refuse them. The thresholds (166 and 334 of 500) and the 3 minutes are ESO's; the price, the fading and the distances are ours.
-Not there: pickpocketing, trespassing, murder, clemency, fences.
+
+People with `"citizen": "Farmer"` (what they are, shown to a thief) and `"pocket": 1` to 3 (how hard) in the content file live in the world as
+creatures: they hurt nobody, run from whoever strikes them, and come back. The list of creatures a world sends says 2 instead of 1 for them in the
+hostile byte. Who they are is what players logged as neutral. `eye` with a creature's number tells what somebody crouched behind it can hope for:
+a word when it cannot be tried (`Aware`, `Too Far`, `Suspicious`, `Empty`), else the chance now (high byte) and in the good moment (low byte), tenths of
+a second until that moment and how long it lasts. `pocket` tries. The odds, waits, tries and number of things are ESO's (GlobalJusticeDataDef, and
+UESP's table agrees); how long somebody stays suspicious is our reading of that record. A failure is always noticed. What pockets hold is ours: valuables
+players logged from homes on the island. Striking a citizen is assault (50), killing one murder (150, if anybody else sees it); both make a
+fugitive at once, as in ESO, but the sums are ours. What a body holds is stolen goods. Walking into houses is no crime in ESO, so it is none here.
+Not there: clemency, fences, killing livestock (players logged Bleakrock's as friendly).
+
+### Spike traps
+
+`"spikes"` in the content file lists the middles of the traps. They come out for 2 s and stay in for 2 s; whoever stands within 2.5 m as they do loses 35% of
+their health, is held for 0.75 s, 25% slower for 5 s and does not heal for 6 s: ESO's abilities 21940 to 21943. That they never stop is from UESP. The 2 s in are
+ours. Bit 16 of the own flags tells whether they are out.
 
 ### Fishing, troves and safeboxes
 

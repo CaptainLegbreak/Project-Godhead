@@ -313,7 +313,7 @@ class Casting:
             c, target = None, 0
         reach = spec['range'] * 10 + 30
         if aimed:
-            if c is None or not c.hostile or c.state in (eso_creatures.DEAD, eso_creatures.RETURN):
+            if c is None or not (c.hostile or c.citizen) or c.state in (eso_creatures.DEAD, eso_creatures.RETURN):
                 raise ItemError('no target')
             if self.sim.gap(c, p['pos'][0], p['pos'][2]) > reach or abs(p['pos'][1] - c.y) > 40 + reach / 3:
                 raise ItemError('too far away')
@@ -365,7 +365,7 @@ class Casting:
         """The creatures a part is about."""
         if q['at'] == 'target' and not ('size' in q and q['do'] == 'hit'):
             c = self.sim.creatures.get(target)
-            return [c] if c is not None and c.hostile and c.state not in (eso_creatures.DEAD, eso_creatures.RETURN) else []
+            return [c] if c is not None and (c.hostile or c.citizen) and c.state not in (eso_creatures.DEAD, eso_creatures.RETURN) else []
         x, y, z = spot if q['at'] == 'ground' else p['pos']
         if q['at'] == 'pet':
             pets = self.pets_of(p['id'])
