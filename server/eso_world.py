@@ -23,6 +23,7 @@ import eso_skills
 
 TOUCH_REACH = 40      # 0.1 m
 DOOR_REACH = 45           # units; the client asks from nearer
+SHRINE = 80            # 0.1 m, how near one stands to a wayshrine to use it
 
 
 class WorldError(ValueError):
@@ -259,6 +260,7 @@ class World:
         converted = sorted(glob.glob(os.path.join(data_dir, 'skills.json'))) if data_dir else ()
         self.skills = eso_skills.Skills(store, self.growth, self.known, eso_skills.load(converted[0] if converted else None))
         self.law = eso_justice.Law(store, self.bags)
+        self.shrines = {}     # world number -> its wayshrines
         self.traders = {}     # world number -> {name: [items for sale]}
         self.people = {}      # world number -> {name: [positions]}
         self.arenas = {}
@@ -444,7 +446,7 @@ class World:
                    'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
                    'buy': self._buy, 'touch': self._touch, 'door': self._door, 'find': self._find,
                    'cast': self._cast, 'reel': self._reel, 'catch': self._catch, 'wear': self._wear, 'strip': self._strip, 'grow': self._grow,
-                   'learn': self._learn, 'slot': self._slot, 'skill': self._skill, 'pay': self._pay_up, 'eye': self._eye, 'pocket': self._pocket, 'flee': self._no}.get(verb)
+                   'learn': self._learn, 'slot': self._slot, 'skill': self._skill, 'pay': self._pay_up, 'eye': self._eye, 'pocket': self._pocket, 'flee': self._no, 'shrine': self._shrine}.get(verb)
             if act is None:
                 raise WorldError('unknown deed')
             if item and item not in self.items['items']:
@@ -493,6 +495,42 @@ class World:
                 self.quests.moved(cid, arena.number, *me['pos'])
                 return '', number, 0, 0
         raise WorldError('no door here')
+
+    def _shrine(self, arena, cid, me, now, number, item, who):
+        """At a wayshrine. who '': it is known from now on, and which others are, as WORLD:NUMBER:NAME in lines. Otherwise WORLD:NUMBER, where to go."""
+        here = next((i for i, s in enumerate(self._shrines(arena.number)) if eso_items.apart(me['pos'], [v * 10 for v in s[:3]]) < SHRINE), None)
+        if here is None:
+            raise WorldError('no wayshrine here')
+        self.known.add(cid, f'shrine:{arena.number}:{here}')
+        out = {}
+        for w in sorted(self.known.open(cid)):
+            kind, _, spot = w.partition(':')
+            if kind == 'shrine':
+                world, i = map(int, spot.split(':'))
+                if i < len(self._shrines(world)):
+                    out[spot] = self._shrines(world)[i]
+        if not who:
+            return '\n'.join(f'{k}:{s[3]}' for k, s in out.items()), arena.number, here, 0
+        if who not in out:
+            raise WorldError('you have not been there')
+        if arena.sim.hunts(cid):
+            raise WorldError('not while something is after you')
+        world, pos = int(who.split(':')[0]), tuple(round(v * 10) for v in out[who][:3])
+        if world == arena.number:
+            arena.chests.release(cid)
+            me.update(pos=pos, life=(me['life'] + 1) % 256, charge=None)
+            self.quests.moved(cid, world, *pos)
+        else:       # they come in there when their game asks for that world
+            with self.store._lock:
+                self.store.db.execute('INSERT OR REPLACE INTO arena_positions VALUES(?,?,?,?,?)', (cid, world, *pos))
+                self.store.db.commit()
+        return who, world, 0, 1
+
+    def _shrines(self, number):
+        """[x, y, z, name] in metres of every wayshrine in a world."""
+        if number not in self.shrines:
+            self.shrines[number] = self._content(number).get('shrines', [])
+        return self.shrines[number]
 
     def _find(self, arena, cid, me, now, number, item, who):
         """Skyshards, books and nodes. who: the number of the book somebody opened."""

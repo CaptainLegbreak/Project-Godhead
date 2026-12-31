@@ -456,6 +456,22 @@ class CombatRecordTest(unittest.TestCase):
         with self.assertRaises(eso_world.WorldError):       # too far away now
             self.w.deed('s', 'door', 9, '', '')
 
+    def test_wayshrines_carry_one_to_those_already_seen_in_any_world(self):
+        self.w.shrines = {5: [[0, 0, 0, 'Here'], [90, 0, 0, 'There']], 140: [[5, 6, 7, 'Beyond']]}
+        arena, me = self.w.inside['s'], None
+        me = arena.players[self.cid]
+        me['pos'] = (0, 0, 0)
+        self.assertEqual(self.w.deed('s', 'shrine', 0, '', ''), ('5:0:Here', 5, 0, 0))
+        with self.assertRaises(eso_world.WorldError):
+            self.w.deed('s', 'shrine', 0, '', '140:0')
+        for w in ('shrine:5:1', 'shrine:140:0'):
+            self.w.known.add(self.cid, w)
+        self.w.deed('s', 'shrine', 0, '', '5:1')
+        self.assertEqual(me['pos'], (900, 0, 0))
+        self.assertEqual(self.w.deed('s', 'shrine', 0, '', '140:0')[1:], (140, 0, 1))
+        self.assertEqual(self.w.select('s', 140)[0], (50, 60, 70))
+        self.assertIn('5:1:There', self.w.deed('s', 'shrine', 0, '', '')[0])
+
     def test_a_locked_door_opens_from_a_part_of_a_quest_but_always_lets_one_out(self):
         arena = self.w.inside['s']
         arena.doors[9] = [{'pos': [1, 0, 0]}, {'pos': [50, -90, 7]}]
