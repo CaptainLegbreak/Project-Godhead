@@ -28,7 +28,7 @@ class WorldError(ValueError):
 
 class Arena:
     """One loaded world: its creatures, and the players standing in it."""
-    MAX_HP, REGEN, REGEN_DELAY, DOWN = 100.0, 1.5, 5.0, 4.0
+    MAX_HP, REGEN, REGEN_DELAY, DOWN = 100.0, 1.0, 5.0, 4.0      # health per second in a fight as in ESO (309 of 16000 every 2 s)
     COOLDOWN, DAMAGE = 0.5, (16, 26)
     FREE = 7.0            # seconds nothing can hold a player again
     # Stamina: ESO's own costs as a share of a bare level 50 bar (docs/world-prototype.md)
@@ -61,15 +61,16 @@ class Arena:
             p['st'] = min(p['body']['st'], p['st'] + self.ST_REGEN * (now - before['left']))
             if p['back'] is None:
                 rest = now - max(before['left'], before['hurt'] + self.REGEN_DELAY)
-                p['hp'] = min(p['body']['hp'], p['hp'] + self.REGEN * max(0.0, rest))
+                p['hp'] = min(p['body']['hp'], p['hp'] + self.REGEN * self.ST_REST * max(0.0, rest))
 
     def tick(self, dt, now):
-        for p in self.players.values():
+        for i, p in self.players.items():
             if p['back'] is not None:
                 if now >= p['back']:
                     p.update(hp=p['body']['hp'], st=p['body']['st'], winded=False, back=None, held=0.0, pos=self.spawn, life=(p['life'] + 1) % 256)
-            elif now - p['hurt'] > self.REGEN_DELAY:
-                p['hp'] = min(p['body']['hp'], p['hp'] + self.REGEN * dt)
+            else:
+                rest = now - p['hurt'] > self.REGEN_DELAY and not self.sim.hunts(i)
+                p['hp'] = min(p['body']['hp'], p['hp'] + self.REGEN * dt * (self.ST_REST if rest else 1))
         for cid, p in self.players.items():
             self._breathe(cid, p, dt, now)
         alive = {i: p['pos'] for i, p in self.players.items() if p['back'] is None}

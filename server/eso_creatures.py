@@ -34,7 +34,8 @@ RUN, STROLL = 67, 14      # units per second
 REEL, CALM = 2.0, 4.0     # seconds stunned; seconds it ignores players after giving up
 OPEN, STEADY = 7.0, 15.0  # seconds Off Balance, then seconds it cannot be again
 HEAVY, PUNISH = 2.0, 1.7  # a full heavy attack; the same on an Off Balance creature, on top
-RESPAWN = 30.0
+RESPAWN = 300.0           # players time bosses at about five minutes
+WANTED = 60.0             # one of a kind: somebody else may need it for a quest (ESO brings those back early, too)
 SHY = 45                             # 0.1 m: how near one gets to a small animal
 CATCH = 40
 HIDDEN, CALLED_FROM = 1000, 400       # 0.1 m: how far below the ground, and from how near
@@ -180,6 +181,8 @@ class Sim:
         self.pools = []                     # [creature, move, (x, z), y, ends, next hit]
         self.fooled = lambda c, pid: False  # set by the caller: does this creature take the player for a friend?
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
+        kin = [c.kin for c in self.creatures.values() if c.hostile]
+        self.single = {k for k in kin if kin.count(k) == 1}
         for c in self.creatures.values():
             if c.called or c.when:
                 self._hide(c)
@@ -571,7 +574,7 @@ class Sim:
             self._rouse(c, player_id)
         if c.hp <= 0:
             self.fallen.append((c.kin, set(c.by), c.id))
-            self._enter(c, DEAD, RESPAWN)
+            self._enter(c, DEAD, WANTED if c.kin in self.single else RESPAWN)
         elif bash and c.state == WINDUP and c.moves[c.move - 1].interrupt:
             self._topple(c, self.now)
         elif ambush or self.punished:

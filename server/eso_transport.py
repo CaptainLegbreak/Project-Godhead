@@ -179,6 +179,8 @@ class Session:
 # ── threaded TCP role server ────────────────────────────────────────────────────────
 
 class _RoleHandler(socketserver.StreamRequestHandler):
+    disable_nagle_algorithm = True  # small frames, many a second: none may wait for the next
+
     def handle(self):
         srv = self.server.role_server
         session = Session(srv, log=srv.log)

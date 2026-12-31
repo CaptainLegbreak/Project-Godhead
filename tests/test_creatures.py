@@ -102,6 +102,13 @@ class SimTest(unittest.TestCase):
         self.run_sim(sim, {}, ec.RESPAWN + 1)
         self.assertEqual(sim.creatures[1].hp, 60)
 
+    def test_one_of_a_kind_is_back_sooner(self):
+        sim = ec.Sim([WOLF, WOLF, dict(WOLF, kin='chief')], rng=random.Random(1))
+        for i in sim.creatures:
+            sim.strike(i, 7, (210, 50, 200), 999)
+        self.run_sim(sim, {}, ec.WANTED + 1)
+        self.assertEqual([c.hp for c in sim.creatures.values()], [0, 0, 60])
+
     # -- behaviour --
 
     def fight(self, move, player, seconds=4, stance=0, **spec):
@@ -481,7 +488,7 @@ class CombatRecordTest(unittest.TestCase):
         away['left'] -= 25
         away['hurt'] -= 25
         self.enter('s')
-        self.assertAlmostEqual(self.me()['hp'], 31 + 20 * 1.5, delta=1)
+        self.assertAlmostEqual(self.me()['hp'], 31 + 20 * 3, delta=1)
         self.me().update(hp=0.0, back=time.monotonic() + 4)
         self.w.leave('s')
         self.enter('s')
