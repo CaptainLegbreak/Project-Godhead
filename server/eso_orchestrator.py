@@ -33,7 +33,8 @@ class Orchestrator:
         self.config = config or eso_config.Config()
         self.log = log
         self.store = store or eso_accounts.AccountStore(self.config.db_path)
-        self.world = eso_world.World(self.store, spawn=self.config.spawn)
+        self.world = eso_world.World(self.store, spawn=self.config.spawn,
+                                     data_dir=self.config.data_dir, content_dir=self.config.content_dir, log=log)
         self.lobby = eso_lobby_server.build_server(self.config, log=log)
         self.char = eso_char_server.build_server(self.config, store=self.store, log=log)
         self.region = eso_region_server.build_server(self.config, world=self.world, log=log)
@@ -48,6 +49,7 @@ class Orchestrator:
     def start(self):
         for r in self.roles:
             r.start()
+        self.world.start()
         return self
 
     def endpoints(self):
@@ -60,6 +62,7 @@ class Orchestrator:
     def stop(self):
         for r in self.roles:
             r.stop()
+        self.world.stop()
         self.store.close()
 
 

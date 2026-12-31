@@ -20,6 +20,7 @@ local and gitignored.
   python3 -I eso_accounts.py --self-test
   python3 -I eso_accounts.py --demo /tmp/eso.db     # create a demo account + character
 """
+import functools
 import os
 import sqlite3
 import sys
@@ -40,6 +41,7 @@ STARTER_ZONE = {
     "Ebonheart Pact": "Bleakrock Isle",
 }
 LEVEL_MIN, LEVEL_MAX = 1, 100
+NAME_MAX = 25
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -68,6 +70,15 @@ class StoreError(ValueError):
     pass
 
 
+def _locked(method):
+    """The one sqlite connection is shared by every client thread: one call at a time."""
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return run
+
+
 class AccountStore:
     def __init__(self, path=":memory:"):
         # check_same_thread=False + a lock: the role server (server/eso_transport.py)
@@ -76,13 +87,21 @@ class AccountStore:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
+        have = {r['name'] for r in self.db.execute('PRAGMA table_info(characters)')}
+        for column in ('sex', 'look', 'world'):     # saves made before these existed
+            if column not in have:
+                self.db.execute(f'ALTER TABLE characters ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0')
+        if 'gear' not in have:
+            self.db.execute("ALTER TABLE characters ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
         self.db.commit()
         self._lock = threading.RLock()
 
+    @_locked
     def close(self):
         self.db.close()
 
     # ── accounts ─────────────────────────────────────────────────────────────
+    @_locked
     def create_account(self, username):
         username = (username or "").strip()
         if not username:
@@ -96,15 +115,21 @@ class AccountStore:
             raise StoreError(f"account {username!r} already exists")
         return cur.lastrowid
 
+    @_locked
     def get_account(self, username):
         r = self.db.execute("SELECT * FROM accounts WHERE username = ?", (username,)).fetchone()
         return dict(r) if r else None
 
     # ── characters ───────────────────────────────────────────────────────────
-    def create_character(self, account_id, name, race, cls, alliance, level=1, zone=None):
+    @_locked
+    def create_character(self, account_id, name, race, cls, alliance, level=1, zone=None, sex=0, look=0):
         name = (name or "").strip()
         if not name:
             raise StoreError("character name is empty")
+        if len(name) > NAME_MAX:
+            raise StoreError(f"character name is longer than {NAME_MAX} characters")
+        if sex not in (0, 1) or not 0 <= look <= 15:
+            raise StoreError("unknown appearance")
         if race not in RACES:
             raise StoreError(f"unknown race {race!r} (one of {', '.join(RACES)})")
         if cls not in CLASSES and not cls.startswith("Custom:"):
@@ -120,9 +145,9 @@ class AccountStore:
             slot = self._next_slot(account_id)
             try:
                 cur = self.db.execute(
-                    "INSERT INTO characters(account_id,name,race,cls,alliance,level,zone,slot,created_at)"
-                    " VALUES(?,?,?,?,?,?,?,?,?)",
-                    (account_id, name, race, cls, alliance, level, zone, slot, int(time.time())))
+                    "INSERT INTO characters(account_id,name,race,cls,alliance,level,zone,slot,created_at,sex,look)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    (account_id, name, race, cls, alliance, level, zone, slot, int(time.time()), sex, look))
                 self.db.commit()
             except sqlite3.IntegrityError as e:
                 raise StoreError(f"character name {name!r} is taken" if "name" in str(e) else str(e))
@@ -133,25 +158,42 @@ class AccountStore:
                             (account_id,)).fetchone()
         return r["s"]
 
+    @_locked
     def list_characters(self, account_id):
         rows = self.db.execute(
             "SELECT * FROM characters WHERE account_id=? ORDER BY slot", (account_id,)).fetchall()
         return [dict(r) for r in rows]
 
+    @_locked
     def get_character(self, char_id):
         r = self.db.execute("SELECT * FROM characters WHERE id=?", (char_id,)).fetchone()
         return dict(r) if r else None
 
+    @_locked
+    def set_shown(self, char_id, level, gear):
+        """What the character list shows. gear: the models of worn things, see Growth.body."""
+        self.db.execute("UPDATE characters SET level=?, gear=? WHERE id=?", (level, ' '.join(map(str, gear)), char_id))
+        self.db.commit()
+
+    @_locked
     def set_level(self, char_id, level):
         if not (LEVEL_MIN <= level <= LEVEL_MAX):
             raise StoreError(f"level {level} out of range {LEVEL_MIN}-{LEVEL_MAX}")
         self.db.execute("UPDATE characters SET level=? WHERE id=?", (level, char_id))
         self.db.commit()
 
+    @_locked
+    def set_world(self, char_id, world):
+        """Remembers where a character last was, so the client can send it back there."""
+        self.db.execute("UPDATE characters SET world=? WHERE id=?", (world, char_id))
+        self.db.commit()
+
+    @_locked
     def touch_played(self, char_id):
         self.db.execute("UPDATE characters SET last_played=? WHERE id=?", (int(time.time()), char_id))
         self.db.commit()
 
+    @_locked
     def delete_character(self, char_id):
         cur = self.db.execute("DELETE FROM characters WHERE id=?", (char_id,))
         self.db.commit()
