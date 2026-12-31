@@ -64,7 +64,7 @@ positions are signed 32-bit, 0.1 m.
 | `0x7009` | `u8` 1 dodge roll, 2 break free | `u8` 1 if there was the stamina for it |
 | `0x7006` | `u8` stance: 1 crouched, 2 blocking, 4 weapon out, 8 sprinting, 16 charging a heavy attack | `u8` 1 |
 | `0x7007` | `u8` 1 to agree with what was just offered, else 0; `str` name of somebody within 8 m | `str` words (empty: nothing special), `str` reply the player may give |
-| `0x7008` | empty | `u32` gold; skills (`str`, `u16` level, `u8` percent); quests (`str` id, `str` name, `str` step, `u8` stage, `u16` bits of the things done, `u16` count, `u16` needed, `u8` done, spots as `i32` x, z); names worth talking to; news since the last look; bag; things a quest asks for here (`str` quest, name, verb, look, `u8` number, `i32` x, y, z; number 255 is a quest to be read) |
+| `0x7008` | empty | `u32` gold; quests (`str` id, `str` name, `str` step, `u8` stage, `u16` bits of the things done, `u16` count, `u16` needed, `u8` done, spots as `i32` x, z); names worth talking to; news since the last look; bag; things a quest asks for here (`str` quest, name, verb, look, `u8` number, `i32` x, y, z; number 255 is a quest to be read) |
 
 One server holds any number of worlds, and each character keeps a position per world. Creatures
 think ten times a second while someone is in their world. The server decides hits, damage, death
@@ -105,7 +105,11 @@ This is our own design, informed by public descriptions of how such games play. 
 
 2.1 come back per second, three times that when nothing hunts you and the last hit was 5 s ago (our own guess; ESO's factor is unknown).
 
-A heavy attack needs 0.75 s of charging, which the server times from the stance message. It deals twice the damage of a light one and gives back 19.
+Magicka is a second bar of the same size with the same regeneration; ultimate goes up to 500, by 3 a second for 9 s after each blow with the weapon.
+
+A heavy attack has to be charged, which the server times from the stance message, and gives back 19: stamina, or magicka from a staff. How long,
+how hard and how far depends on the weapon (`"blows"` in `skills.json`): a sword 0.75 s and 2.67 times a light one, a bow 1.35 s and 4.6 times
+at 28 m. What flies takes its time (40 m/s), so the damage of a shot is not in the answer to the strike.
 A blocked heavy attack or an interrupted cast leaves a creature Off Balance for 7 s, and then immune for 15 s. A heavy attack in that time deals 70% more, gives back 70% more and knocks it down.
 
 ### Bag, loot, trade and locks
@@ -134,11 +138,38 @@ world's creature count and warns when its content or walk grid is missing.
 `eso_growth.py` holds experience, attribute points and what is worn. Experience per level and per quest, points per level, what a point is
 worth, and the damage (stat + 10.5 x weapon) and armor (660 per percent, 50% at most) sums are ESO's as recorded on UESP. Damage and armor
 of each item and level come from the operator's own tables (`"scale"` in `loot.json`). Like ESO, foes grow with the player, so levels only
-help through points and better gear. Ours: experience for a kill (6% of a quest, more for tougher foes), quests all counted as "standard",
-the first two levels' quest experience, a shield's armor, and how hard an ordinary blow lands (16-26 of a foe's 140).
+help through points, skills and better gear. Ours: experience for a kill (6% of a quest, more for tougher foes), quests all counted as "standard",
+the first two levels' quest experience, a shield's armor, and how hard an ordinary blow lands (14-22 of a foe's 140).
 
-Deeds `wear` (item), `strip` (place) and `grow` (how many, on what). Armor cannot be changed in a fight, weapons can. Bows and staves can be
-carried but not used. Each player in `0x7004` ends with nine `u16`: the models in the main and off hand, on head, shoulders, chest, hands, waist, legs and feet.
+Deeds `wear` (item), `strip` (place) and `grow` (how many, on what). Armor cannot be changed in a fight, weapons can. Each player in `0x7004` ends with nine `u16`: the models in the main and off hand, on head, shoulders, chest, hands, waist, legs and feet,
+and a `u32`, the skill cast last (0 after a weapon attack).
+
+### Skills
+
+`eso_skills.py` carries out `skills.json` from the data folder, which the operator's own files are turned into: lines with the experience each
+rank needs, and skills as lists of parts. A part says what (`hit`, `heal`, `shield`, `buff`, `bonus`, `stun`, `root`, `snare`, `knockback`, `off`,
+`restore`, `block`, `cap`, `hide`), where (`target`, `self`, `around`, `ground`), how strongly, how wide, for how long and how often. Without the
+file nobody has skills and everything else works.
+
+- **Learning:** one point a level and one for three skyshards. `learn` (0, or 1 and 2 for a morph; the skill) and `slot` (place 0-5; the skill, 0 for none). Place 5 is for ultimates.
+- **Growing:** a tenth of a character's experience goes to the line of each skill on the bar, to the skill, and to the line of the weapon in hand (ours). A skill can morph at rank IV.
+- **Casting:** `skill` (place; "creature x y z"). The server checks weapon, cost, range, target and one second between casts, and works off what comes later by a timetable.
+- **Worth:** a strength of 1 is 360 of a foe's 140-400 hit points (ours, so that a light attack is 18) and 136 for a player's 100. Critical hits 10%, half as much again.
+- Named effects have the values players measured; resistance and flat damage are turned into percent for an ordinary fight. An area reaches six foes.
+
+The own record in `0x7004` goes on after the counter of things with `u8` magicka, `u16` ultimate, `u8` shield, `u8` speed in percent, `u16` heat,
+`u32` bounty, `u16` the guard who has stopped you, `u8` seconds left to answer. The message ends with `u8` patches of ground, each `i32` x, y, z,
+`u16` radius, `u8` 1 harm or 2 healing. The journal ends with the class, `u16` points left, `u8` skyshards found, the lines (`u8` count, `u16` id, `u32`
+experience), what is known (`u16` count, `u32` id, `u8` morph or rank less one, `u32` experience) and six `u32` for the bar.
+
+### Crime
+
+`eso_justice.py`. Picking a safebox's lock, taking what is in it, robbing a thieves trove and opening a stolen shipment are thefts. One costs 17 gold if
+somebody sees it: anybody within 15 m with a clear view, 3 m if the thief crouches. Creatures with `"law": true` are guards. They stop whoever has a
+bounty and wait 20 s: `pay` takes the bounty and everything stolen, `flee`, silence and walking off make a fugitive, whom they kill on sight and
+then rob. They cannot be hurt. Heat fades within a minute, a bounty by 5 every 3 minutes, away or not. Stolen things have `~` at the end of their
+id; merchants refuse them. The thresholds (166 and 334 of 500) and the 3 minutes are ESO's; the price, the fading and the distances are ours.
+Not there: pickpocketing, trespassing, murder, clemency, fences.
 
 ### Fishing, troves and safeboxes
 
@@ -147,9 +178,8 @@ state in the things message has 4 added. Deed `cast` (hole, bait) answers with t
 `reel` in that time brings a catch (1), later the bait is lost (2), earlier nothing happens (0). `catch` (creature) takes a butterfly or
 torchbug. A `box` item is opened with `use` and gives what its `"holds"` table says. How often things turn up comes from the operator's log
 of loot. Ours: 6-20 s until a bite, 3 s to react, 6-10 catches to a hole, wrong bait eaten half of the time, Perfect Roe in 1 of 100 fish.
-Not there: stealing as a crime, bounties and fences.
 
-## Quests, gold and skills
+## Quests and gold
 
 Quests come from `quests.json` in the content folder and from `ESO_WORLD_DATA/N/quests.json` (converted from a player's own files);
 `server/eso_quests.py` describes the format. Steps are `visit`, `kill`, `use` (take, open or burn things, in any order) and `talk`; a talk step naming several people is a choice. Everybody who hit a creature gets
@@ -157,10 +187,6 @@ credit for it. Each step is one database transaction that only succeeds from the
 paid once even if the client repeats itself, the connection drops or the server forgets it has paid.
 People may stand somewhere only during part of a quest, for each player separately, and a creature may wait until a player
 reaches a certain step. A quest can also be read off a fallen enemy.
-
-Skills grow by use, up to level 100: Weapons (damage dealt), Blocking (damage met with a raised guard) and
-Stealth (blows from hiding). At 100 they double damage, stop three quarters instead of half, and double the
-bonus from hiding. Skill use is written every few seconds, so a crash can lose that much.
 
 ## Doors and places below ground
 

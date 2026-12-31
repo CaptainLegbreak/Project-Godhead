@@ -175,7 +175,7 @@ class FishingTest(unittest.TestCase):
         self.do('pick', number)
         self.clock += 5
         self.do('opened', number)
-        self.assertEqual(self.bag('coin'), 3)
+        self.assertEqual((self.bag('coin'), self.bag('coin~')), (2, 1))       # out of a safebox: stolen
         self.do('catch', 1)
         self.assertEqual(self.bag('worms'), 51)
         with self.assertRaises(eso_world.WorldError):

@@ -24,7 +24,7 @@ QUEST = {'id': 'q', 'name': 'Hens', 'world': 5, 'giver': 'Farmer', 'offer': 'Hel
              {'kind': 'kill', 'text': 'Hunt', 'kin': 'wolf', 'count': 2},
              {'kind': 'talk', 'text': 'Choose', 'who': {
                  'Trader': {'text': 'Sell?', 'button': 'Sell', 'thanks': 'Ha.', 'gold': 90},
-                 'Tailor': {'text': 'Give?', 'thanks': 'Oh.', 'gold': 25, 'skills': {'Stealth': 320}}}}]}
+                 'Tailor': {'text': 'Give?', 'thanks': 'Oh.', 'gold': 25}}}]}
 SECOND = dict(QUEST, id='r', name='More', needs='q', offer='Again?', stages=QUEST['stages'][:1])
 WOLF = {'type': 'wolf', 'pos': [32, 5, 20], 'hostile': True, 'health': 1, 'damage': 0}
 
@@ -86,7 +86,7 @@ class BookTest(unittest.TestCase):
         self.q.talk(self.cid, 5, 'Trader', True)
         self.restart()
         b = self.q.open(self.cid)
-        self.assertEqual((b['gold'], b['xp']['Stealth']), (25, 320))
+        self.assertEqual(b['gold'], 25)
 
     def test_failed_write_leaves_the_quest_where_it_was(self):
         self.to_the_choice()
@@ -109,15 +109,9 @@ class BookTest(unittest.TestCase):
         self.assertEqual(self.q.view(self.cid, 5, people)['notes'], [])
         self.assertEqual(self.q.view(self.cid, 6, people)['callers'], [])
 
-    def test_levels(self):
-        self.assertEqual([eq.level(x) for x in (0, 99, 100, 299, 300, 600, 10 ** 9)], [0, 0, 1, 1, 2, 3, 100])
-        self.assertEqual([eq.progress(x) for x in (0, 50, 100, 200)], [0, 50, 0, 50])
-        for n in range(1, 100):
-            self.assertEqual(eq.level(50 * n * (n + 1)), n)
-
     def test_bad_quests_are_refused_at_the_start(self):
         for bad in ({'stages': []}, {'stages': [{'kind': 'dance', 'text': ''}]},
-                    {'stages': [{'kind': 'talk', 'text': '', 'who': {'A': {'skills': {'Juggling': 1}}}}]}):
+                    {'stages': [{'kind': 'talk', 'text': ''}]}):
             p = os.path.join(self.tmp.name, 'quests.json')
             with open(p, 'w') as f:
                 json.dump({'quests': [dict(QUEST, **bad)]}, f)

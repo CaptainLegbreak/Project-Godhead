@@ -2,7 +2,7 @@
 
 items.json in the content folder, written by the operator:
 
-  {"items": {"id": {"name": "...", "kind": "trophy|material|gear|potion|tool", "value": 4, "text": "...", "health": 0, "stamina": 0}},
+  {"items": {"id": {"name": "...", "kind": "trophy|material|gear|potion|tool", "value": 4, "text": "...", "health": 0, "stamina": 0, "magicka": 0}},
    "starter": {"id": count},                             given once to every character
    "loot": {"kin": {"gold": [min, max], "gold_chance": 1, "items": [["id", chance, min, max]]}},
    "locks": [{"name", "weight", "seconds", "force", "xp", "gold", "items"}],     easiest first
@@ -163,11 +163,13 @@ class Bags:
     def sell(self, cid, item, count):
         """item '': every trophy."""
         bag = self.open(cid)
-        what = ({i: n for i, n in bag.items() if self.rules['items'][i]['kind'] == 'trophy'} if not item
+        what = ({i: n for i, n in bag.items() if self.rules['items'][i]['kind'] == 'trophy' and not self.rules['items'][i].get('stolen')} if not item
                 else {item: min(count, bag.get(item, 0))})
         what = {i: n for i, n in what.items() if n > 0}
         if not what:
             raise ItemError('nothing to sell')
+        if self.rules['items'][item].get('stolen') if item else False:
+            raise ItemError('merchants do not buy stolen goods')
         gold = sum(self.rules['items'][i]['value'] * n for i, n in what.items())
         self.change(cid, gold, {i: -n for i, n in what.items()})
         self.tell(cid, f'+{gold} gold')

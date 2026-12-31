@@ -141,6 +141,7 @@ class Creature:
         self.roam = float(spec.get('roam', 5)) * 10
         self.stand_off = float(spec.get('stand_off', 0)) * 10   # archers stop this far away
         self.polite = bool(spec.get('polite', False))           # stops for a player close by
+        self.law = bool(spec.get('law', False))                 # a guard, see eso_justice
         self.catch = bool(spec.get('catch', False))             # can be picked out of the air
         self.shy, self.den = bool(spec.get('shy', False)), self.home       # runs from players, but not far from where it lives
         self.route = [(float(x) * 10, float(z) * 10) for x, z in spec.get('route', [])]
@@ -148,6 +149,8 @@ class Creature:
         self.moves = [Move(m) for m in spec.get('moves', [])]
         self.ready = [0.0] * len(self.moves)
         self.off, self.steady = 0.0, 0.0    # Off Balance until; cannot be again until
+        self.slow, self.firm = (1.0, 0.0), 0.0      # (share of its speed, until); cannot be stunned by skills until
+        self.marks = {}         # {what: (kind, percent, until)} put on it by skills
         self.move, self.spot, self.calm = 0, (self.x, self.z), 0.0   # move: 0 = plain attack
 
 
@@ -174,11 +177,12 @@ class Sim:
         self.nav = nav or Nav()
         self.rng = rng or random.Random()
         self.stance, self.now = {}, 0.0     # {player id: flags}, set by the caller
-        self.levels = {}                    # {player id: {skill: level}}, set by the caller
         self.dodging = set()                # players in the middle of a roll, set by the caller
         self.blocked = []                   # players who stopped a hit, once per hit, for the caller to take
-        self.uses, self.fallen = [], []     # (player, skill, amount) and (kin, players who hit it, creature), for the caller to take
+        self.fallen = []                    # (kin, players who hit it, creature), for the caller to take
         self.pools = []                     # [creature, move, (x, z), y, ends, next hit]
+        self.hidden = set()                 # players nobody sees, set by the caller
+        self.outlaws, self.suspects, self.stops = set(), set(), {}      # whom guards kill, whom they stop, {who was stopped: by which}
         self.fooled = lambda c, pid: False  # set by the caller: does this creature take the player for a friend?
         self.creatures = {i + 1: Creature(i + 1, s) for i, s in enumerate(specs)}
         kin = [c.kin for c in self.creatures.values() if c.hostile]
@@ -223,7 +227,7 @@ class Sim:
             c.repath = now + 0.6
             if a != b and not c.path:
                 return False
-        left = speed * dt
+        left = speed * dt * (c.slow[0] if self.now < c.slow[1] else 1)
         while left > 0:
             if c.path and c.nav.cells:
                 tx, tz = c.path[0][0] * CELL + CELL / 2, c.path[0][1] * CELL + CELL / 2
@@ -251,7 +255,8 @@ class Sim:
 
     def _rise(self, c):
         c.hp, (c.x, c.y, c.z) = c.max_hp, c.home
-        c.target, c.leg, c.off, c.steady = 0, 0, 0.0, 0.0
+        c.target, c.leg, c.off, c.steady, c.slow, c.firm = 0, 0, 0.0, 0.0, (1.0, 0.0), 0.0
+        c.marks.clear()
         c.by.clear()
         self._enter(c, IDLE, 3)
 
@@ -322,8 +327,9 @@ class Sim:
 
     def _give_up(self, c):
         """Back home at a run, healed and out of reach until it gets there."""
-        c.target, c.hp = 0, c.max_hp
+        c.target, c.hp, c.slow = 0, c.max_hp, (1.0, 0.0)
         c.by.clear()
+        c.marks.clear()
         self._enter(c, RETURN, 20)
 
     # -- fighting -----------------------------------------------------------------------
@@ -341,12 +347,10 @@ class Sim:
         if pid in self.dodging and not marked:      # a marked area has to be left; the roll itself does not help
             return False
         guard = self.stance.get(pid, 0) & BLOCK
-        # blocking stops half, and up to three quarters at level 100
-        taken = 0.5 - 0.0025 * self.levels.get(pid, {}).get('Blocking', 0) if guard else 1
+        taken = 0.5 if guard else 1
         if guard:
-            self.uses.append((pid, 'Blocking', c.damage * power))
             self.blocked.append(pid)
-        hits.append((pid, c.damage * power * taken, 0 if guard else hold))
+        hits.append((pid, c.damage * power * taken * self.marked(c, 'dealt'), 0 if guard else hold))
         return bool(guard and block)
 
     def _land(self, c, m, players, hits):
@@ -442,6 +446,42 @@ class Sim:
               and not self._travel(c, t[0], t[2], c.run, dt, now)):
             self._give_up(c)
 
+    def clear(self, ax, az, bx, bz):
+        """Whether one could see from here to there: walls have no cells. What stands right beside either does not count."""
+        d = math.hypot(bx - ax, bz - az)
+        if d < 24:
+            return True
+        ux, uz = (bx - ax) / d * 12, (bz - az) / d * 12
+        return self.nav.clear(ax + ux, az + uz, bx - ux, bz - uz)
+
+    def _police(self, c, players, dt, now):
+        """A guard goes for an outlaw like any creature for its prey, and walks up to a suspect to stop them. True when that is all for now."""
+        if c.target:
+            if c.target not in self.outlaws and c.state == CHASE:
+                self._give_up(c)
+            return False
+        near = sorted((self.gap(c, p[0], p[2]), i) for i, p in players.items() if (i in self.outlaws or i in self.suspects) and i not in self.hidden
+                      and abs(p[1] - c.y) < 40 and self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(i, 0)) and self.clear(c.x, c.z, p[0], p[2]))
+        if not near:
+            return False
+        d, pid = near[0]
+        p = players[pid]
+        if pid in self.outlaws:
+            if c.route:
+                c.home = (c.x, c.y, c.z)
+            c.target = pid
+            self._enter(c, CHASE)
+            return False
+        self._face(c, p[0], p[2])
+        c.timer = 2
+        if d > 28:
+            c.state, c.goal = WALK, (p[0], p[1], p[2])
+            self._travel(c, p[0], p[2], c.run, dt, now)
+        else:
+            c.state, c.path = IDLE, []
+            self.stops[pid] = c.id
+        return True
+
     def _flee(self, c, players):
         """A small animal runs from whoever comes close, to somewhere near its den."""
         near = min(players.values(), key=lambda p: self.gap(c, p[0], p[2]), default=None)
@@ -488,12 +528,15 @@ class Sim:
             if c.hostile and c.state in (IDLE, WALK) and now >= c.calm:
                 near = [(self.gap(c, p[0], p[2]), i) for i, p in players.items()
                         if self.gap(c, p[0], p[2]) < self.sight(c, p, self.stance.get(i, 0))
-                        and abs(p[1] - c.y) < 60 and not self.fooled(c, i)]
+                        and abs(p[1] - c.y) < 60 and i not in self.hidden and not self.fooled(c, i)]
                 if near and (c.route or self.gap(c, c.home[0], c.home[2]) < LEASH):
                     if c.route:
                         c.home = (c.x, c.y, c.z)    # a patrol comes back to where it was
                     self._rouse(c, min(near)[1])
                     t = players[c.target]
+            if c.law and (c.state in (IDLE, WALK) and now >= c.calm or c.target) and self._police(c, players, dt, now):
+                continue
+            t = players.get(c.target)
             if c.state in (STAGGER, STUN):
                 if c.timer <= 0:
                     self._enter(c, CHASE)
@@ -547,34 +590,73 @@ class Sim:
         self._enter(c, DEAD, RESPAWN)
         return c.kin
 
-    def strike(self, creature_id, player_id, pos, damage, heavy=False):
-        """A player's hit. Returns the damage dealt, 0 if it did not land. self.punished tells whether
-        it was a heavy attack on a creature that was Off Balance."""
+    # -- what players do to it --------------------------------------------------------------
+
+    def marked(self, c, kind):
+        """times a blow at it ('taken') or by it ('dealt'), from what skills have put on it"""
+        return max(0.1, 1 + sum(by for k, by, until in c.marks.values() if k == kind and self.now < until) / 100)
+
+    def wake(self, c, pid):
+        """Something was done to it: it and its kin come for whoever did."""
+        if not c.target and c.state not in (DEAD, RETURN):
+            self._rouse(c, pid)
+
+    def stun(self, c, seconds):
+        if self.now >= c.firm and c.state not in (DEAD, RETURN):
+            c.firm = self.now + seconds + 7        # like a player who broke free
+            self._enter(c, STUN, seconds)
+
+    def push(self, c, away_from, far):
+        """Thrown back as far as the way is clear."""
+        d = max(1.0, self.gap(c, away_from[0], away_from[2]))
+        ux, uz = (c.x - away_from[0]) / d, (c.z - away_from[2]) / d
+        while far > 0:
+            x, z = c.x + ux * far, c.z + uz * far
+            if c.nav.clear(c.x, c.z, x, z) and (not c.nav.cells or (int(x // CELL), int(z // CELL)) in c.nav.cells):
+                c.x, c.z, c.path = x, z, []
+                c.y = c.nav.height(x, z, c.y)
+                return
+            far -= 10
+
+    def wound(self, c, pid, amount):
+        """Hit points off a creature. Returns how many."""
+        if not c.hostile or c.state in (DEAD, RETURN):
+            return 0
+        unaware = not c.target
+        dealt = min(c.hp, max(1, int(amount * self.marked(c, 'taken'))))
+        c.hp -= dealt
+        c.by.add(pid)
+        if unaware:
+            self._rouse(c, pid)
+        if c.hp <= 0:
+            self.fallen.append((c.kin, set(c.by), c.id))
+            self._enter(c, DEAD, WANTED if c.kin in self.single else RESPAWN)
+        return dealt
+
+    def strike(self, creature_id, player_id, pos, damage, heavy=False, many=HEAVY):
+        """A player's hit with a weapon in the hand. Returns the damage dealt, 0 if it did not land."""
         self.punished = False
         c = self.creatures.get(creature_id)
-        if (c is None or not c.hostile or c.state in (DEAD, RETURN)
-                or self.gap(c, pos[0], pos[2]) > c.reach + 18 or abs(pos[1] - c.y) > 40):
+        if c is None or self.gap(c, pos[0], pos[2]) > c.reach + 18 or abs(pos[1] - c.y) > 40:
+            return 0
+        return self.hit(c, player_id, damage, heavy, many)
+
+    def hit(self, c, player_id, damage, heavy=False, many=HEAVY):
+        """The same from any distance. heavy: many times as hard. self.punished tells whether it was a
+        heavy attack on a creature that was Off Balance."""
+        self.punished = False
+        if not c.hostile or c.state in (DEAD, RETURN):
             return 0
         stance, unaware = self.stance.get(player_id, 0), not c.target
         ambush = unaware and stance & CROUCH
         bash = stance & BLOCK
-        skill = self.levels.get(player_id, {})
-        damage *= 1 + 0.01 * skill.get('Weapons', 0)        # twice as hard at level 100
-        damage *= 0.25 if bash else 2 + 0.02 * skill.get('Stealth', 0) if ambush else 1
+        damage *= 0.25 if bash else 2 if ambush else 1
         if heavy and not bash:
             self.punished = self.now < c.off
-            damage *= HEAVY * (PUNISH if self.punished else 1)
-        dealt = min(c.hp, max(1, int(damage)))
-        c.hp -= dealt
-        c.by.add(player_id)
-        self.uses.append((player_id, 'Weapons', dealt))
-        if ambush:
-            self.uses.append((player_id, 'Stealth', dealt))
-        if unaware:
-            self._rouse(c, player_id)
-        if c.hp <= 0:
-            self.fallen.append((c.kin, set(c.by), c.id))
-            self._enter(c, DEAD, WANTED if c.kin in self.single else RESPAWN)
+            damage *= many * (PUNISH if self.punished else 1)
+        dealt = self.wound(c, player_id, damage)
+        if c.state == DEAD:
+            pass
         elif bash and c.state == WINDUP and c.moves[c.move - 1].interrupt:
             self._topple(c, self.now)
         elif ambush or self.punished:
@@ -583,7 +665,6 @@ class Sim:
         elif c.state == CHASE:
             self._enter(c, STAGGER, 0.35)
         return dealt
-
 
 def load_specs(path, foes=None):
     """Spawns of one world, each filled in from the kinds.json beside it. foes: a file with what ESO's own

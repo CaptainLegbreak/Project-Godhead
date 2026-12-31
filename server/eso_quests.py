@@ -1,4 +1,4 @@
-"""Quest journal, purse and skills for the independent Region world (original design).
+"""Quest journal and purse for the independent Region world (original design).
 
 Quests come from quests.json in the content folder, written by the operator:
 
@@ -9,7 +9,7 @@ Quests come from quests.json in the content folder, written by the operator:
       {"kind": "visit", "text": "...", "at": [x, z], "radius": 12},
       {"kind": "kill", "text": "...", "kin": "wolf", "count": 3, "near": [x, z]},
       {"kind": "talk", "text": "...", "who": {
-         "Person": {"text": "...", "button": "...", "thanks": "...", "gold": 60, "skills": {"Weapons": 100}}}}]}]}
+         "Person": {"text": "...", "button": "...", "thanks": "...", "gold": 60}}}]}]}
 
 More kinds of stage and more ways to speak, used by quests converted from ESO's own records (tools/local_quests.py):
 
@@ -39,22 +39,8 @@ import json
 import math
 import os
 
-SKILLS = ('Weapons', 'Blocking', 'Stealth', 'Lockpicking')
-MAX_LEVEL = 100
 TALK_RANGE = 80      # 0.1 m
 FOUND = 255          # in place of a thing's number: a quest to be read here
-
-
-def level(xp):
-    """Each level takes a little more use than the last: 100 for the first, 300 for two, 600 for three."""
-    return min(MAX_LEVEL, int((math.sqrt(1 + 8 * xp / 100) - 1) / 2))
-
-
-def progress(xp):
-    """Percent of the way to the next level."""
-    n = level(xp)
-    low = 50 * n * (n + 1)
-    return 0 if n == MAX_LEVEL else int(100 * (xp - low) / (100 * (n + 1)))
 
 
 def load(*paths):
@@ -74,9 +60,6 @@ def load(*paths):
         for s in q['stages']:
             if not {'visit': 'at', 'kill': 'kin', 'talk': 'who', 'use': 'things', 'wait': 'at', 'gather': 'from'}.get(s['kind'], '') in s or 'text' not in s:
                 raise ValueError(f"quest {q['id']!r}: bad stage {s}")
-            for who in s.get('who', {}).values():
-                if set(who.get('skills', {})) - set(SKILLS):
-                    raise ValueError(f"quest {q['id']!r}: unknown skill")
         out[q['id']] = q
     return out
 
@@ -94,10 +77,7 @@ class Quests:
                     done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (character_id, quest));
                 CREATE TABLE IF NOT EXISTS purses (
                     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
-                    gold INTEGER NOT NULL DEFAULT 0 CHECK (gold >= 0));
-                CREATE TABLE IF NOT EXISTS skills (
-                    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-                    skill TEXT NOT NULL, xp REAL NOT NULL DEFAULT 0, PRIMARY KEY (character_id, skill));''')
+                    gold INTEGER NOT NULL DEFAULT 0 CHECK (gold >= 0));''')
             store.db.commit()
 
     # -- one character's book -----------------------------------------------------------
@@ -110,42 +90,17 @@ class Quests:
                 rows = db.execute('SELECT quest,stage,count,done FROM quest_progress WHERE character_id=?', (cid,))
                 quests = {r['quest']: [r['stage'], r['count'], r['done']] for r in rows if r['quest'] in self.quests}
                 purse = db.execute('SELECT gold FROM purses WHERE character_id=?', (cid,)).fetchone()
-                xp = {r['skill']: r['xp'] for r in db.execute('SELECT skill,xp FROM skills WHERE character_id=?', (cid,))}
             self.books[cid] = {'id': cid, 'quests': quests, 'gold': purse['gold'] if purse else 0,
-                               'xp': {s: xp.get(s, 0.0) for s in SKILLS}, 'news': 0, 'notes': [], 'unsaved': False,
+                               'news': 0, 'notes': [],
                                'page': {}, 'slain': set(), 'clocks': {}}
         return self.books[cid]
 
     def close(self, cid):
-        self.save(cid)
         self.books.pop(cid, None)
-
-    def save(self, cid):
-        """Skills grow with every blow, so they are written now and then instead of each time."""
-        b = self.books.get(cid)
-        if b and b['unsaved']:
-            with self.store._lock, self.store.db as db:
-                self._write_skills(db, cid, b['xp'])
-            b['unsaved'] = False
-
-    @staticmethod
-    def _write_skills(db, cid, xp):
-        db.executemany('INSERT OR REPLACE INTO skills VALUES(?,?,?)', [(cid, s, v) for s, v in xp.items()])
 
     def _tell(self, b, *notes):
         b['notes'] = (b['notes'] + list(notes))[-20:]
         b['news'] = (b['news'] + 1) % 256
-
-    def levels(self, cid):
-        return {s: level(v) for s, v in self.open(cid)['xp'].items()}
-
-    def use(self, cid, skill, amount):
-        b = self.open(cid)
-        was = level(b['xp'][skill])
-        b['xp'][skill] += amount
-        b['unsaved'] = True
-        if level(b['xp'][skill]) > was:
-            self._tell(b, f"{skill} is now {level(b['xp'][skill])}")
 
     # -- moving through a quest -----------------------------------------------------------
 
@@ -156,7 +111,6 @@ class Quests:
         then = stage + 1 if to is None else to
         last = then >= len(q['stages'])
         gold = int(pay.get('gold', 0))
-        xp = {s: v + pay.get('skills', {}).get(s, 0) for s, v in b['xp'].items()}
         with self.store._lock, self.store.db as db:
             moved = db.execute('UPDATE quest_progress SET stage=?,count=0,done=? '
                                'WHERE character_id=? AND quest=? AND stage=? AND done=0',
@@ -166,13 +120,10 @@ class Quests:
             if gold:
                 db.execute('INSERT INTO purses VALUES(?,?) ON CONFLICT(character_id) DO UPDATE SET gold=gold+?',
                            (cid, gold, gold))
-            self._write_skills(db, cid, xp)
         b['quests'][q['id']] = [stage if last else then, 0, int(last)]
         b['gold'] += gold
-        ups = [f'{s} is now {level(xp[s])}' for s in SKILLS if level(xp[s]) > level(b['xp'][s])]
-        b['xp'], b['unsaved'] = xp, False
         self._tell(b, *([f"Quest complete: {q['name']}"] if last else [self._goal(q['stages'][then], 0)]),
-                   *([f'+{gold} gold'] if gold else []), *ups)
+                   *([f'+{gold} gold'] if gold else []))
         if pay.get('items') and self.reward:
             self.reward(cid, pay['items'])
         if last and self.finished:
@@ -414,5 +365,5 @@ class Quests:
         things += [(q['id'], FOUND, q['found']['name'], q['found']['verb'], tuple(int(v * 10) for v in q['found']['at']), '')
                    for q in self.quests.values() if self._found(b, q, world)]
         notes, b['notes'] = b['notes'], []
-        return {'gold': b['gold'], 'skills': [(s, level(v), progress(v)) for s, v in b['xp'].items()],
+        return {'gold': b['gold'],
                 'quests': quests, 'callers': sorted(callers), 'notes': notes, 'things': things}

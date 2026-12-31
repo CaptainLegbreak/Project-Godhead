@@ -373,13 +373,14 @@ class StaminaTest(unittest.TestCase):
 
     def test_heavy_attack_needs_its_charge_and_gives_stamina_back(self):
         a, p = self.arena()
-        a.DAMAGE, p['st'] = (20, 20), 50
+        a.UNIT, a.SPREAD, p['st'] = 400, 0, 50
+        a.sim.rng.random = lambda: 0.99     # no critical hits
         a.stance(7, ec.CHARGE, 10.0)
         self.assertEqual(a.strike(7, 1, 10.3, True), 20)        # too early: a light one
         self.assertEqual(p['st'], 50)
         a.stance(7, 0, 10.4)
         a.stance(7, ec.CHARGE, 11.0)
-        self.assertEqual(a.strike(7, 1, 11.8, True), 40)
+        self.assertEqual(a.strike(7, 1, 11.8, True), int(20 * 2.67))
         self.assertEqual(p['st'], 69)
         self.assertEqual(p['act'], 2 | 64)
         self.assertEqual(a.strike(7, 1, 12.6, True), 20)        # no charge message, no heavy attack
@@ -561,12 +562,12 @@ class SharedFightE2E(unittest.TestCase):
         r = eso_protocol.ByteReader(c.request(region.LOCAL_STATE).payload)
         assert r.u8() == 1
         hp, life = r.u16(), r.u8()
-        r.pos += 4 + 12
+        r.pos += 18 + 12
         names = []
         for _ in range(r.u16()):
             r.u64()
             names.append(eso_transport.read_str(r))
-            r.pos += 34
+            r.pos += 38
         n = r.u16()
         rows = [struct.unpack('>HiiihHBBB', r.remaining()[i * 21:i * 21 + 21]) for i in range(n)]
         return hp, life, names, rows

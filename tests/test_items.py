@@ -198,7 +198,7 @@ class ItemsTest(unittest.TestCase):
         self.refused('the lock holds', 'opened', 9)                     # quicker than anybody could
         self.clock += 5
         self.do('opened', 9)
-        self.assertEqual((self.gold(), self.bag()['pelt'], self.world.quests.levels(self.cids[0])['Lockpicking']), (30, 1, 1))
+        self.assertEqual((self.gold(), self.bag()['pelt']), (30, 1))
         self.refused('not at this lock', 'opened', 9)
         self.refused('no locked chest', 'pick', 9, s='b')
         self.assertIsNone(c['by'])

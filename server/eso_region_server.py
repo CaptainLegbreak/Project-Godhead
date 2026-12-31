@@ -38,7 +38,7 @@ LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
 LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free
 LOCAL_THINGS = 0x700A       # chests and traders of this world
 LOCAL_DEED = 0x700B         # loot, pick a lock, drink, trade: see DEEDS
-DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door', 'find', 'wear', 'strip', 'grow', 'cast', 'reel', 'catch')
+DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door', 'find', 'wear', 'strip', 'grow', 'cast', 'reel', 'catch', 'learn', 'slot', 'skill', 'pay', 'flee')
 
 registry = eso_transport.Registry('region')
 
@@ -132,21 +132,26 @@ def on_world(session, msg):
 @registry.handler(LOCAL_STATE, 'local_state')
 def on_state(session, msg):
     try:
-        me, players, creatures = session.context['world'].state(session)
+        me, players, creatures, fields = session.context['world'].state(session)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STATE, e)
     w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news']).u8(int(me['st'])).u8(me['things'])
+    w.u8(int(me['mg'])).u16(int(me['ult'])).u8(min(255, me['ward'])).u8(min(255, me['speed']))
+    w.u16(me['law'][0]).u32(me['law'][1]).u16(me['law'][2]).u8(me['law'][3])
     w.buf += struct.pack('>iii', *me['pos'])
     w.u16(len(players))
-    for cid, name, pos, flags, blows, look in players:
+    for cid, name, pos, flags, blows, look, spell in players:
         w.u64(cid)
         eso_transport.write_str(w, name)
-        w.buf += struct.pack('>iiiBBBB9H', *pos, flags, blows, *look)
+        w.buf += struct.pack('>iiiBBBB9HI', *pos, flags, blows, *look, spell)
     w.u16(len(creatures))
     for c in creatures:
         w.buf += struct.pack('>HiiihHBBB', *c[:-1])
         if c[-1]:       # during a warning: the marked spot
             w.buf += struct.pack('>ii', *c[-1])
+    w.u8(min(255, len(fields)))
+    for x, y, z, size, kind, _ in fields[:255]:
+        w.buf += struct.pack('>iiiHB', x, y, z, size, kind)
     session.send(msg.stream_id, LOCAL_STATE, w.bytes())
 
 
@@ -213,10 +218,7 @@ def on_journal(session, msg):
         j = session.context['world'].journal(session)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_JOURNAL, e)
-    w = eso_protocol.ByteWriter().u8(1).u32(j['gold']).u8(len(j['skills']))
-    for name, level, percent in j['skills']:
-        eso_transport.write_str(w, name)
-        w.u16(level).u8(percent)
+    w = eso_protocol.ByteWriter().u8(1).u32(j['gold'])
     w.u16(len(j['quests']))
     for q in j['quests']:
         for s in (q['id'], q['name'], q['text']):
@@ -238,12 +240,22 @@ def on_journal(session, msg):
         w.buf += struct.pack('>Biii', number, *at)
     me = j['self']
     w.u8(me['level']).u32(me['into']).u32(me['need']).u16(me['left']).u16(me['skill'])
-    for k in ('hp', 'st', 'power', 'armor', 'health', 'magicka', 'stamina'):
+    for k in ('hp', 'st', 'mg', 'power', 'armor', 'health', 'magicka', 'stamina'):
         w.u16(round(me[k]))
     w.u16(round(1000 * me['force'])).u16(round(1000 * me['guard'])).u8(len(me['worn']))
     for at, row in me['worn']:
         eso_transport.write_str(w, at)
         _item(w, row)
+    k = j['skills']
+    eso_transport.write_str(w, k['cls'])
+    w.u16(k['points']).u8(min(255, k['shards'])).u8(len(k['lines']))
+    for line, xp in k['lines']:
+        w.u16(line).u32(xp)
+    w.u16(len(k['known']))
+    for skill, form, xp in k['known']:
+        w.u32(skill).u8(form).u32(xp)
+    for skill in k['bar']:
+        w.u32(skill)
     session.send(msg.stream_id, LOCAL_JOURNAL, w.bytes())
 
 

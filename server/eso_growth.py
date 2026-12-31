@@ -45,6 +45,7 @@ class Growth:
     def __init__(self, store, quests, bags):
         self.store, self.quests, self.bags, self.rules, self.books = store, quests, bags, bags.rules, {}
         self.scale = self.rules.get('scale') or {}
+        self.earned = lambda cid, amount: None      # who else learns from experience (the skill lines)
         quests.finished = lambda cid, q: self.earn(cid, QUEST[self.of(cid) - 1] * q.get('worth', 1))
         with store._lock:
             store.db.executescript('''
@@ -83,10 +84,19 @@ class Growth:
             db.execute('UPDATE growth SET xp=xp+? WHERE character_id=?', (amount, cid))
         b['xp'] += amount
         now = self.of(cid)
+        self.earned(cid, amount)
         self.bags.tell(cid, f'+{amount} experience', *([f'Level {now}'] if now > was else []))
 
     def kill(self, cid, health):
         self.earn(cid, QUEST[self.of(cid) - 1] * KILL * health / USUAL)
+
+    def skill_points(self, cid):
+        return points(self.of(cid))
+
+    def holds(self, cid):
+        """(kind of the weapon in the main hand, kind of what is in the other)"""
+        worn, items = self.open(cid)['worn'], self.rules['items']
+        return tuple(items.get(worn.get(at), {}).get('weapon', '') for at in ('main', 'off'))
 
     def left(self, cid):
         """Attribute points still to be spent."""
@@ -149,7 +159,7 @@ class Growth:
         return row[min(lv, len(row) - 1)] if row else 0
 
     def body(self, cid):
-        """{'hp', 'st': size of the bars, 100 for a bare character; 'force': times the usual blow; 'guard': share of a blow that armor
+        """{'hp', 'st', 'mg': size of the bars, 100 for a bare character; 'force': times the usual blow; 'guard': share of a blow that armor
         takes off; 'looks': the model in each of SEEN, for others; and 'power' and 'armor' as the numbers ESO
         would show}"""
         b, lv, items = self.open(cid), self.of(cid), self.rules['items']
@@ -159,16 +169,18 @@ class Growth:
         blade, plate = self._row('power', lv), self._row('armor', lv)
         power = power * self._row('power', TOP_ROW) / blade if blade else 0
         armor = armor * self._row('armor', TOP_ROW) / plate if plate else 0
-        stat = STAT + POINT['stamina'] * b['stamina']
+        stat = STAT + max(POINT['stamina'] * b['stamina'], POINT['magicka'] * b['magicka'])        # the better of the two counts
         force = (stat + 10.5 * power) / STANDARD if blade else 1
         guard = min(CAP, armor / FULL)
         looks = tuple(items.get(b['worn'].get(at), {}).get('look', 0) for at in SEEN)
         return {'hp': 100 * (1 + POINT['health'] * b['health'] / BARE['health']), 'st': 100 * (1 + POINT['stamina'] * b['stamina'] / BARE['stamina']),
+                'mg': 100 * (1 + POINT['magicka'] * b['magicka'] / BARE['magicka']), 'weapon': self.holds(cid)[0],
                 'force': force, 'guard': guard, 'looks': looks, 'power': power, 'armor': armor}
 
     def view(self, cid):
         b, me = self.open(cid), self.body(cid)
         lv, into, need = level(b['xp'])
+        me.pop('weapon')
         return dict(me, level=lv, into=into, need=need, left=self.left(cid), skill=points(lv), worn=dict(b['worn']), **{k: b[k] for k in POINT})
 
 
