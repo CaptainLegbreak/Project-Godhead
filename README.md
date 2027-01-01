@@ -126,8 +126,10 @@ Cave mouths are holes in the ground: chunk 7 of a ground tile is a mask (16 bits
 The lights are ESO's own (`lights.json`, `scripts/lamps.gd`): place, colour, strength, reach, sharpness, share by day, dusk and night, and flicker stand behind the things in
 each tile of a world, and they fade as in ESO's shaders, (1 - distance / reach) ^ sharpness. The nearest 64 are lit (16 on old graphics cards); an oval reach is made round, and the
 few spotlights are left out. Some of them are no lamps but the sun falling in through a window: they throw the window's pattern on the floor while the sun stands on that side.
-Old graphics cards show a plain round patch instead. `export_world.py N cache/N --again` adds them, and the right sky, to a world converted before, in seconds. Ours still: the dim light and the fog indoors, for
-what links a cave to one of ESO's 1,666 moods for the inside (table 146) has not been found. It is not in the doors, the rooms (92), the ambiences (53) or the triggers (75).
+Old graphics cards show a plain round patch instead. `export_world.py N cache/N --again` adds them, and the right sky, to a world converted before, in seconds. A world's sky comes from its weather: table 50 (zone) -> 46 (its sheet) ->
+148 (four kinds of weather, each with a sky, an effect and how likely it is) -> 135 (sky). The likeliest is shown; weather does not change yet. Bleakrock's entry is a stand-in without a sun, so its sky is our choice.
+Ours still: the dim light and the fog indoors, for what links a cave to one of ESO's 1,666 moods for the inside (table 146) has not been found. Every table was searched for a column that only
+holds numbers of moods, and by hand: triggers (75), rooms (92; field 14 of a placed thing says which room it is in), regions (63), ambiences (53), maps (72), skies, lights, the placed things and their models.
 Flames, smoke, sparks, drifting snow, spray and the gate to Oblivion are ESO's as well (`cache/N/effects.json`, `tools/export_fires.py`, `scripts/fires.gd`,
 `shaders/particle.gdshaderinc`): each model's record names them, and how often, how long, how big, how fast and in what colour comes from ESO's own particle files.
 After converting a world run `export_fires.py cache N`, with the same settings as `export_world.py`. Ours: how the air stirs sparks, and that an effect is as big on

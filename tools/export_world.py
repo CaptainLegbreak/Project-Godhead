@@ -48,16 +48,19 @@ def shade(v,u,fall):
     if 'DiffuseColor0' in q:C=np.ascontiguousarray(v['DiffuseColor0'][u]).view('u1').reshape(k,4)
     if 'TextureCoord1' in q:U2=np.nan_to_num(np.ascontiguousarray(v['TextureCoord1'][u]).view('<i2').reshape(k,-1)[:,:2].astype('<f4')/1024)
     return N.astype('<f4').tobytes()+T.astype('<f4').tobytes()+U2.tobytes()+C.tobytes()
-INSIDE={142:502}    # worlds that lie wholly underground: which of ESO's moods for the inside they have is OUR choice, as nothing found so far says it
+INSIDE={142:502,139:354}    # OUR choice, for want of ESO's: 142 lies wholly underground, and nothing found so far names the mood of a cave; Bleakrock's own weather is
+# only a stand-in without a sun, the kind that crypts have (Auridon and Grahtwood have one too), and where its real one hangs has not been found
 def skies(q):
-    """The sky of a world: its zone names it three times in a row, somewhere behind the places on its map."""
+    """The sky of a world. Its zone has a sheet (table 46, under the zone's own number) that names its weather (148): four kinds, each with a sky (135),
+    an effect such as rain, a strength and how likely it is. The likeliest one is taken; changing weather is not done yet. 752 of those 761 first skies exist
+    in the list of skies, of 583 different ones not a single wrong one, where chance would give 300."""
     if q in INSIDE:return INSIDE[q]
-    S,D=table(135),table(146)
-    for z in table(50).values():
-        if int.from_bytes(z[45:49],'big')!=q:continue
-        for o in range(72,260):
-            i=int.from_bytes(z[o:o+4],'big')
-            if z[o:o+4]==z[o+4:o+8]==z[o+8:o+12] and (i in S or i in D) and i>3:return i
+    S,Y,M=table(135),table(148),table(46);u=lambda b,o:int.from_bytes(b[o:o+4],'big')
+    for i,z in table(50).items():
+        w=Y.get(u(M[i],61)) if u(z,45)==q and i in M else None
+        if w:
+            k=[(-round(struct.unpack_from('<f',w,41+16*n)[0],3),n,u(w,29+16*n)) for n in range(u(w,25)) if u(w,29+16*n) in S]
+            if k:return min(k)[2]
     return 150
 def pieces(d,at=(0,0)):
     """Things and lights in one file of placements: a count and 96 bytes each (model number 17th), then a count and 312 bytes each.
