@@ -1,0 +1,59 @@
+class_name Tailor
+## Dresses a player's body while the game runs: takes the skin without clothes, puts on what is worn, and fits every piece to the
+## body's own shape. The pieces come from tools/export_wardrobe.py. What a new character wears stays on wherever there is no armor.
+const PLACES := ["head", "shoulders", "chest", "hands", "waist", "legs", "feet"]
+const ORDER := [5, 6, 2, 3, 1, 4, 0]  ## later pieces lie over earlier ones
+const STARTER := {"5": 0, "6": 1, "2": 2, "3": 3}  ## place -> which of the starter clothes
+const SWAPS := ["ArmsLower", "ArmsUpper", "Feet", "Hands", "LegsLower", "LegsUpper", "Torso", "LoinClothB", "LoinClothF"]
+static var book := {}; static var blob := PackedByteArray(); static var made := {}
+static func ready(dir: String) -> bool:
+	if book.is_empty():
+		if not FileAccess.file_exists(dir + "/wardrobe.json"): return false
+		book = JSON.parse_string(FileAccess.get_file_as_string(dir + "/wardrobe.json")); blob = FileAccess.get_file_as_bytes(dir + "/wardrobe.bin")
+	return true
+## looks: a model number for each of PLACES, 0 for none. Null when this body or the clothes are not converted.
+static func mesh(dir: String, key: String, df: Dictionary, looks: Array) -> ArrayMesh:
+	if not df.d.has("shape") or not ready(dir): return null
+	var id := "%s %s" % [key, looks]; if made.has(id): return made[id]
+	var sex: String = df.d.sex; var on := []
+	for i in ORDER:
+		var g := str(int(looks[i])); if not book.garments.has(g): g = str(int(book.starter[STARTER[str(i)]])) if STARTER.has(str(i)) else ""
+		if book.garments.has(g): on.append(book.garments[g][sex])
+	var use := {}; var pieces := []; var hat := false
+	for r in book.parts[sex]: if book.parts[sex][r].has("0"): use[r] = 0
+	for g in on:
+		for r in g.use: use[r] = int(g.use[r])
+		for m in g.mesh: if m[1]: pieces.append(m[1])
+		hat = hat or g.hat
+	for r in use: var k = book.parts[sex][r].get(str(use[r])); if k: pieces.append(k)
+	var m := GameWorld.skin_of(_paint(dir, key, df.d, on, use)); var me := ArrayMesh.new(); var ivory := GameWorld.skin_of(_plain(Color8(214, 200, 168))); var bones := _bones(df.d.shape); var own := FileAccess.get_file_as_bytes("%s/%s.bin" % [dir, key])
+	for s in df.d.surfaces:
+		var n: String = s.mesh.get_slice(":", 0); if n in SWAPS or n.begins_with("extra") and hat: continue
+		if n.begins_with("extra") and not n in ["extra6", "extra58", "extra60"]: continue
+		_add(me, GameWorld.surface(own, int(s.off), int(s.nv), int(s.ni), true), ivory if n == "Tusks" else m)
+	for k in pieces: for q in book.mesh[k]: _add(me, _fit(int(q[0]), int(q[1]), int(q[2]), bones), m)
+	if made.size() > 24: made.clear()
+	made[id] = me; return me
+static func put_on(sk: Skeleton3D, clothes: Dictionary, looks: Array) -> void:
+	var me := mesh(clothes.dir, clothes.who, clothes.df, looks); if me: for c in sk.get_children(): if c is MeshInstance3D: c.mesh = me; return
+static func _add(me: ArrayMesh, a: Array, m: Material) -> void: me.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); me.surface_set_material(me.get_surface_count() - 1, m)
+## What this body's race and build do to each shaping bone, in the order the pieces count them.
+static func _bones(shape: Dictionary) -> Array:
+	return book.bones.map(func(n):
+		var v = shape.get(n); return Transform3D(Basis(Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]), Vector3(v[6], v[7], v[8])), Vector3(v[9], v[10], v[11])) if v else Transform3D.IDENTITY)
+static func _fit(o: int, n: int, c: int, bones: Array) -> Array:
+	var a := GameWorld.surface(blob, o, n, c, true); var e := o + n * 64 + c * 4; var by := blob.slice(e, e + n * 16).to_int32_array(); var w := blob.slice(e + n * 16, e + n * 32).to_float32_array()
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	for i in n:
+		var p := Vector3.ZERO; var q := Vector3.ZERO
+		for k in range(i * 4, i * 4 + 4): if w[k] > 0: var t: Transform3D = bones[by[k]]; p += t * v[i] * w[k]; q += t.basis * nn[i] * w[k]
+		v[i] = p; nn[i] = q.normalized()
+	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = nn; return a
+static func _plain(c: Color) -> Image: var im := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8); im.fill(c); return im
+static func _paint(dir: String, key: String, d: Dictionary, on: Array, use: Dictionary) -> Image:
+	var im := Image.load_from_file("%s/tex/%s.skin.png" % [dir, key]); im.convert(Image.FORMAT_RGBA8); var hem := int(book.hem)
+	for g in on: for l in g.layers:
+		var p := Image.load_from_file("%s/tex/%s" % [dir, l[1]]); p.convert(Image.FORMAT_RGBA8); var at := Vector2i(int(l[2]), int(l[3])); im.blend_rect(p, Rect2i(Vector2i.ZERO, p.get_size()), at)
+		if int(l[0]) == 16 and use.get("16", 0) > 0:  # a ragged hem: nothing below it, not skin
+			for y in range(hem, p.get_height()): for x in p.get_width(): if p.get_pixel(x, y).a < 0.5: im.set_pixel(at.x + x, at.y + y, Color(0, 0, 0, 0))
+	im.generate_mipmaps(); return im

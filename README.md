@@ -1,82 +1,260 @@
-# godhead
+# Project Godhead
 
-Tooling and notes toward a private, fully local, single-player server and modding
-environment for **The Elder Scrolls Online**, using the real game client. This is
-offline analysis and interoperability work on a client the author owns; nothing
-here connects to or interferes with the live service.
+A custom client for worlds converted from your own ESO install. It uses none of the retail
+program's code, never contacts ZeniMax, and ships no game data.
 
-> **Status:** the asset/data pipeline is working and usable; the lobby channel
-> crypto is solved and implemented, and the local login + lobby servers run. The
-> remaining work is validating the channel against the real client and then
-> building out the message/world layer. See [`docs/status.md`](docs/status.md).
+- `tools/export_world.py WORLD cache/WORLD` converts one world (terrain, ground textures, models, objects, place names).
+  Needs numpy, `ESO_DEPOT` and an `OOZ_LIB` build of the open-source Oodle decoder.
+- `tools/index_models.py`, `tools/index_animations.py`: name every model and animation in the depot (run once, in that order; about 5 minutes).
+- `tools/export_creature.py cache/creatures bear=54812 ...`: export creatures by NPC number: body, skeleton, texture and clips. Clips are matched by bone names and bone lengths (median error under 3%).
+- `tools/export_person.py cache/people content/people.json`: assemble people from body parts, garments, hair and skin. Needs an Oodle1 build, see `tools/native/oodle1_wrap.c`.
+- `viewer.gd`: line up converted figures for a picture.
+- `PLAY.bat [world]` starts the Project-Godhead server and the client (Godot 4.4.1) at the title screen.
+- `content/300.json` holds our own NPC placement and dialogue for Eyevea. NPC names and roles: UESP, CC BY-SA 2.5.
 
-## Bring your own client
+## ESO's own interface
 
-Godhead ships **tools, server code, and clean-room specifications — nothing else**.
-It contains **no game client, no game assets, and no extracted depot data**. To use
-any of the asset/data tooling you must supply your own, lawfully obtained copy of
-The Elder Scrolls Online; everything game-derived is produced **locally, on your
-machine, from the copy you own**, and is never redistributed here.
+`tools/export_ui.py cache/ui` copies the interface out of your install (`game.mnf`): layouts, pictures, fonts and English words, about 110 MB. None of it
+is in this repository, and none may be added. `scripts/eso_ui.gd` reads those layouts (templates, anchors, bars, frames, ESO's fonts) and
+`scripts/hud.gd` builds the in-game display from them. Without `cache/ui` the client falls back to its plain display.
+`scripts/front.gd` is the title screen, character selection and creation (`--front=1`). `tools/export_front.py cache` fetches race, class and
+alliance pictures and texts, loading screens, and writes `cache/looks.json`; `tools/export_person.py cache/people cache/looks.json` then builds
+the 80 bodies to choose from (10 races, 2 sexes, 4 looks). Characters live on the local server; no account or password is asked for.
+`--frontshot=PREFIX` pictures every screen, `--frontclick=PREFIX` clicks through them, both against a fresh server. `--debug=1` brings back
+the corner text, `--uishot=PREFIX` saves pictures of the display. Matched by eye, because the program keeps them inside itself: the magicka and stamina
+colours, some text colours, and how much of the horizon the compass shows.
 
-This is the same model established WoW server projects use (ship the extractors and
-the server, never the copyrighted data). Concretely:
+## ESO's own interface code and players' addons (experimental)
 
-- The repo ships `tools/` (archive/table decoders), `server/` (the local servers and
-  clean-room crypto), `docs/` (format and protocol specs), and content-free metadata
-  in `data/` (table structure catalog; the public `EVENT_*` API taxonomy).
-- **You provide** the ESO client and its depot. `scripts/setup_local_build.ps1`
-  provisions a frozen, offline build *from your own install* (see `scripts/README.md`).
-- Any asset/table strings referenced in the docs are **regenerated from your client**
-  with the `tools/` commands — see `data/README.md`. They are not committed.
+`PLAY_ESO_UI.bat` (`--esoui=1`) runs ESO's interface program, read from your own install (`cache/ui/code`), and the addons in `AddOns/`, inside our client.
+Needs lua-gdextension 0.6.1 LuaJIT (MIT, github.com/gilzoide/lua-gdextension) unpacked into `addons/`; newer builds need a newer Godot.
+`lua/api.lua` is the list of functions ZeniMax documents, made by `tools/eso_api.py`; `lua/host.lua` supplies controls, events and saved settings;
+`lua/game.lua` answers questions about the world; `scripts/addons.gd` loads and draws. An addon that hangs is stopped after 10 seconds and cannot reach files or programs.
+The documentation names constants without their numbers. `tools/eso_api.py DOC constants.json` takes real ones: 8,053 came from
+github.com/Baertram/IntelliJ_ESOUI_AutoCompletion (January 2025). Newer ones are only counted, until `tools/AmaranthProbe` (`/probe constants`) supplies them.
+Missing so far: the bag's item list, compass markers, quest tracker, skills on the action bar (they work, unseen); trading and locks still use our own windows.
+Picture test: `--esoui=1 --esoshot=PREFIX`. ESO's code, addons and the Lua library stay out of this repository.
 
-Not affiliated with or endorsed by ZeniMax Online Studios / Bethesda. See `NOTICE`.
+## Numbers and names from ESO's data tables
 
-## Layout
+`tools/eso_tables.py` writes `cache/stats/`: every table with ESO's own name, all 156,181 abilities (cast time, range, radius, cone, cost, duration,
+damage and healing factors) and 11,033 scripted scenes (position, facing, cast). Names come from github.com/exyorha/ESOData (MIT).
+Tooltip damage is `per_power` x weapon or spell damage + `per_resource` x magicka or stamina. Buff values are stored 1/0.66 higher than shown at level 50.
+Also: quests with first step and rewards, objectives with targets and map markers, 48,000 marker positions, skill line experience, ranks and morphs,
+every scene's stage directions (who does what after which cue), and with depot file `0x1000000` as last argument each NPC's posture and 33,310 animation names.
+`tools/eso_places.py` then works out where people stand (2,184 people, 535 worlds) and which world a scene is in (5,011 of 11,033).
+`ability_effects.csv`: what every ability does (type, damage type, what a bonus changes, which abilities it sets off and how: 2 with it, 4 each tick, 6 on a hit),
+`buffs.csv`: 51 of the Major and Minor buffs and debuffs with their value, `sets.csv`: every bonus of all 717 item sets, as shown on a legendary champion 160 piece. Checks: damage type agrees with
+the description in 39 of 39 abilities that name one; linked abilities exist in 138,316 of 138,369 cases. The bonus names outside ESO's own stat list were read off descriptions.
+Not decoded: when a trigger fires (type RegisterTrigger), weapon damage, armor and trait values of single items, and how set bonuses shrink at lower level and quality.
+`tools/anim_names.py ANFT Breton_M e_idlebartender` gives the clip file for any animation name, for people (all use `Breton_M`) and creatures (`Wolf02`, `Scamp` ...).
+`tools/export_poses.py` (below) gives our people their own posture from those records.
+In `people.json`, `"pose"` takes the posture from another NPC number, for people ESO lists in several states.
 
-| Path | What it is |
-|------|------------|
-| `server/eso_crypto.py` | Clean-room lobby channel crypto: RFC-5114 DH, the key derivation, AES-256-CTR. NIST-validated self-tests. |
-| `server/eso_protocol.py` | Wire serialization (big-endian reader/writer) + the inner NS message envelope. |
-| `server/eso_server.py` | Local auth/realm server (gets the client to character-select). |
-| `server/eso_gameserver.py` | Local lobby/game server: completes the handshake and decrypts the channel. |
-| `tools/mnf.py` / `tools/dat.py` | `.mnf` archive index parser; `.dat` sub-file extractor (Oodle). |
-| `tools/eso_dump.py` / `tools/table_dump.py` / `tools/decomp_one.py` | Data-table decoders → JSON. |
-| `tools/ingest_plaintext.py` | Turns a decrypted-channel capture into a message/opcode catalog. |
-| `tools/eso_replace_pubkey.py` | Points the client at a server-static key the local server holds. |
-| `scripts/` | One-click local test harness (`AUTO_RUN.bat`). |
-| `data/` | Decoded table catalog (475 pairs), the client event taxonomy, and sample decodes. |
-| `docs/` | Archive format, wire protocol, channel crypto, record schema, architecture, status. |
+## Levels and equipment
 
-## What works today
+The character page (C from the bag) and the worn items beside the bag use ESO's own layouts. `tools/loot.py` reads each item's place, damage,
+armor and model from the item tables, `tools/export_icons.py CACHE/ui CACHE/139` fetches every item's own picture, and
+`tools/export_weapons.py CACHE/weapons NUMBER ...` the weapon models (`"look"` in `loot.json`). Worn weapons show on the player and on others.
+Worn armor shows too: `tools/export_wardrobe.py CACHE/people CACHE/139/loot.json CACHE/139/quests.json` converts every piece once per sex,
+in ESO's own dye, and `scripts/tailor.gd` fits the pieces to the race and build when they are put on. That needs player bodies converted by
+the current `export_person.py` with `"undressed": 1` in `looks.json` (`export_front.py` writes it).
+Bows and staves shoot where the cross points, as far as 28 metres; `loot.py` writes `cache/weapons/staves.json`, for a staff is held and swung
+in a way of its own. The character screen shows it too. `--gear=ITEM,ITEM` checks wearing through the server; `tools/fitting.gd` takes pictures of outfits.
 
-- **Archive extraction.** MNF v3 index parsing, Oodle decompression of `.dat`
-  sub-files, and extraction of all 475 data-table pairs from the depot — items,
-  abilities, NPCs, animations, zones, and more. This is the foundation for
-  asset/data modding and needs none of the netcode.
-- **The local channel crypto.** The lobby handshake and AES-256-CTR channel are
-  implemented and self-tested ([`docs/channel-crypto.md`](docs/channel-crypto.md)).
+## Skills
 
-## Usage (asset tools)
+K opens ESO's skills window. Click a skill and then a place on the bar, or point at it and press 1-5 or R; right-click takes one off the bar.
+In the world 1-5 and R cast. `tools/skills.py TABLES LANG CACHE/stats CACHE/skills.json CLIPS.txt` follows every class and weapon skill through
+ESO's records and writes what it costs, how far it reaches and a list of parts (a blow, healing, a shield, a stun, a named effect ...) with
+strength, size, duration and rhythm; the server carries those out. `tools/export_clips.py FOLDER $(cat CLIPS.txt)`
+fetches the moves (move its two files to `CACHE/people/skills.json` and `.bin`), `tools/export_icons.py CACHE/ui CACHE/139 CACHE/skills.json` the pictures. 162 skills; of their 486 forms only Expunge
+and Hexproof do nothing (there is nothing yet to be freed of) and say so in the window. Helpers - familiars, twilights, bears, netches, skeletons,
+menders, shades - are the monsters ESO's records name, with their own attacks; a second cast of one that stays shows its trick. Their bodies:
+`export_creature.py CACHE/creatures familiar=32362 petclannfear=32374 twilight=33023 petbear=75599 netch=75292 mender=88571` (the familiar
+takes the moves of `scamp`, which has the same skeleton). Costs, strengths, ranges, times and needed
+ranks are ESO's. Ours: how fast lines grow, the width of blows "in front of you", how much a helper can take, gates that work like a blink, the numbers put into
+ESO's descriptions (the files do not say which blank wants which). What shines is ESO's for 449 of the forms: `tools/effects.py TABLES LANG
+CACHE/stats CACHE/skills.json CACHE/foes.json CACHE/effects.json PICTURES.txt SOUNDS.txt` follows a skill to its emitters (picture, frames, rate, life, speed, size, colours) and
+`tools/export_effects.py CACHE/fx $(cat PICTURES.txt)` fetches their pictures; run the first once more after that. `scripts/fx.gd` plays them on the
+bones they name. What the numbers mean was read off their values, so size, spread and drag may be off. Left out: effects made of models, those that
+bend the light, and the older kind in files of their own; where nothing is left, `scripts/skills.gd` still shows a light in the colour of the damage,
+and what flies to a target is always ours. `--castshot=DIR --skills=ID,ID` pictures
+skills at work; the test player learns and uses them too, and fights with a bow or staff it finds when told `--with=bow`.
 
-Paths are overridable via environment variables:
+## Stealing
 
-```sh
-export ESO_DAT=/path/to/depot/eso0000.dat
-export ESO_OOZ_LIB=/path/to/libooz.so        # open-source ooz build
-python3 tools/eso_dump.py list               # all 475 table pairs
-python3 tools/eso_dump.py dump 24 --limit 20 # decode a pair (24 = animations)
-python3 tools/eso_dump.py search "attack"    # search strings across tables
+Safeboxes, thieves troves and what is in stolen shipments belong to somebody. Whoever is seen there gets a bounty, shown on ESO's own meter; guards then
+walk up and want it paid, and their words are ESO's (`"law"` in `cache/talk.json`). `--crime=pay` or `--crime=flee` checks it through the server.
+
+Crouched behind somebody neutral, E picks a pocket; wait for the chance to turn green. The odds are ESO's. Struck, such people run, and whoever is seen
+at it is a fugitive. `--crime=pocket`, `murder` and `spikes` (the traps of the Last Rest: ESO's plates and spikes, 49 to a plate is ours) check those.
+The island has no outlaws refuge, so what is stolen cannot be sold here.
+
+## Fishing, troves, safeboxes and open books
+
+`tools/finds.py` also puts fishing holes into the water between the places where anglers stood in the log, and reads ESO's table of book pages
+(picture, margins, font and colour for each kind of book). `tools/loot.py` adds what holes, troves, safeboxes, sacks, butterflies and plants
+gave. Models: `export_prop.py CACHE/props m919365=919365 m58974=58974 m19162=19162` (trove, safebox, rod); moves: `export_clips.py CACHE/people
++add FishCast=128813 FishIdle=128817:loop FishCatch=128815 FishReel=128819:loop FishLose=544979`; pages: `export_icons.py`.
+E casts with the bait for that water, or the one chosen in the bag; press E again when the rod bends. The rings on the water are ours, ESO's
+effect is not read yet. `--fish=3` checks all of it through the server.
+
+## ESO's own quests and conversations
+
+`tools/local_quests.py TABLES LANG content/real_quests.json content/people.json cache/139` writes `cache/139/quests.json` for the server and
+`cache/talk.json` for the client: offers page by page with the player's replies, steps, goals, places, endings, greetings and every question a person
+answers, all from your own files. What leads from one step to the next exists only on ZeniMax's servers; `content/real_quests.json` supplies it, with
+the gold, as record numbers. Eight Bleakrock quests play from start to finish: Tracking the Game, Underfoot, Dangerous Webs, Lost on Bleakrock,
+At Frost's Edge, The Frozen Man, What Waits Beneath and Hozzin's Folly. Their markers agree with where 237 logged playthroughs were (UESP's location log). The pay is ESO's own: gold per level and size from its quest settings (Bleakrock counts as level 4), and the named rewards.
+In `content/N.json` a person with `"when": {"quest", "from", "to", "thing"}` stands there only during that part of a quest, for each player separately;
+a creature with `"called": {"quest", "stage"}` comes only when a player reaches that step. People marked `"real": true` stand where ESO puts them.
+`tools/eso_doors.py TABLES.pkl LANG.pkl 139 cache/139` writes the doors (rooms and caves lie deep under the same land), and
+`--world=139 --offline=1 --bake=1 --below=1 --out=cache/139/nav_below.bin` maps where creatures can walk down there. `cache/139/nav_above.bin`, made
+the same way with `--from=` on each of Skyshroud's high platforms, is for those who guard the runestones up there. `--door=all --offline=1` tries every door.
+The foes' moves have their own there too: they shine while winding up, when let go and where they land (`--castshot=DIR --foes=Scamp:1`).
+
+What one hears is ESO's (`scripts/sound.gd`): `content/sounds.json` says which of its names is played when, such as `"swing_sword":
+"WHOOSH1&SWORD1HAND"`, and `tools/export_sounds.py CACHE/sound SOUNDS.txt content/sounds.json` finds the files in the operator's own game and turns
+them into ogg (needs ffmpeg; move the `sounds.json` it leaves there up to `CACHE/`). `tools/surfaces.py TABLES LANG CACHE/139` writes what ground and
+models are made of, for the steps, and which weapon is a sword or an axe. Steps are heard when a foot of the picture comes down. Ours: how loud each
+kind is, how far it carries, which air belongs to snow and to caves, and which voice (a Nord's) people groan with. Not there: music, speech and the
+people's battle cries, which the game keeps in a compressed form of its own. The game menu (Esc) has the volume.
+`--hear=FILE.wav` records what comes out and lists what was played.
+
+Cave mouths are holes in the ground: chunk 7 of a ground tile is a mask (16 bits per square), written to `holes.json` by `export_world.py`.
+Indoors the sun is off and the nearest 16 torches, candles and fires give real light; their colours and reach are our own choice.
+`tools/foes.py TABLES LANG cache/foes.json NPC_NUMBER ...` writes how each foe really fights: its attacks with wind-up, wait, reach, angle and whether
+a bash stops them. Server and client use it by the creature's name, over `content/kinds.json`; a spawn marked `"tuned": true` keeps its own numbers.
+For Bleakrock: 14000 19086 24495 25153 24262 24385 24431 24395 53851 24372 24340 24341 1870 24338. Health follows the strength class in the record, with
+values players measured (UESP). How hard a blow lands, a few shapes, and which clip goes with which attack are still ours.
+A creature with `"called": {"by": KIN}` comes when one of that kin summons it; `"fooled"` names the part of a quest during which it takes the player for a friend.
+The island's main story (A Beginning at Bleakrock, The Missing of Bleakrock, Sparking the Flame, Escape from Bleakrock) changes who stands where. Anybody or
+anything placed in `content/139.json` can carry `"when"`: a part of a quest, a list of which any will do, or `{"all": [...]}`. Creatures and fires can too, and with
+`"once": true` a creature runs its route a single time. `"npc": NUMBER` makes one placement greet and stand the way that ESO record does, so somebody can sit
+hurt at a gate and wait at a tomb later. ESO's: every word, the order of the steps, the spots of the goals, the soldiers' looks and attacks. From UESP's log: where the
+soldiers and the villagers stand. Ours: the flames, the villagers' exact places at the tomb, how long the refugees take, and that the village is itself again once
+one has escaped, since the next island is not built. The story ends on the boat; in ESO its last words are spoken in Dhalmora.
+`--stage=q4002:3,q3995:99` with `--shots` shows the world at those points. `--offline=1 --reach=x,y,z:x,y,z` checks that one can walk from one place to another,
+on foot, over any number of storeys, never through walls.
+
+Nothing on the island is invented where ESO has something. Greetings change with the story, from ESO's own greeting tables; the files do not say
+whose table is whose, so `"voices"` in `content/real_quests.json` does. People ESO gives no words cannot be spoken to. `tools/loot.py TABLES LANG LOOT.csv cache/139`
+writes what creatures and chests drop, counted from UESP's log of what players looted and brought down to a beginner's level. Still ours: what merchants
+sell (ESO's servers know), how much a potion heals here, and the four skills Weapons, Blocking, Stealth and Lockpicking.
+
+Everything on the island can be reached on foot, and all twelve quests were played that way by a test player (`scripts/walker.gd`) that walks, climbs, jumps,
+swims, fights foes at full strength, drinks, loots and dresses like anybody else. `--world=139 --offline=1 --walkable=1` writes `cache/139/walk.bin`, the ground a
+person really fits on (about 4 minutes); `tools/reachable.py cache/139 content/139.json` lists what lies off it; `tools/trim_nav.py cache/139 content/139.json` then takes
+the creatures' ground out of the walls. `--quest=1 --only=q3995 --foot=1` plays a quest online, `--offline=1 --goto=all` visits every place there is, `--goto=x,y,z;x,y,z`
+walks between places and `--floors=x0,x1,z0,z1,y` prints the floor heights. The Battered Chest in Orkey's Hollow stands on an ice pillar where ESO's data puts it: one jumps there.
+Hollows below sea level that the sea does not reach are dry land. Needles and twigs don't stop anybody, trunks do. Players step up to 0.55 m without a jump (ours).
+
+Skyshards, books, bookshelves and gathering nodes share one system. `tools/find_spots.py` finds the places in UESP's location log, `tools/finds.py` adds them to the
+content file and writes `cache/139/finds.json` (names, items, models, book texts: keep it local), and `tools/export_prop.py cache/props mN=N ...` exports the models.
+How many nodes are grown at once, how soon others come up and how much one gives are ours. `--finds=all --offline=1` checks every spot; `--finds=3` tries three of each kind.
+`locks` in `content/N.json` names the part of a quest from which a door opens (the way out is always free); `doors` adds doors the tables do not hold.
+The portal in Hozzin's Folly is one: its place in the mine and its look are our own guess. So are the arms of the skeletons.
+Test: `--quest=1 --only=q3988 --glide=0.3` plays one through and prints what is said.
+
+## Checks
+```
+godot --headless --path . --fixed-fps 60 -- --world=300 --walk=1     # stand at every wayshrine
+godot --headless --path . -- --world=139 --fight=1                   # fight the first hostile creature (needs a server)
+godot --headless --path . -- --nettest=5000 --dx=0.4 --name=Aila     # needs a running Godhead server
 ```
 
-The local servers and the one-click live test are documented in
-[`server/README.md`](server/README.md) and [`scripts/README.md`](scripts/README.md).
+## Not done yet
+Race-specific face shapes (everyone but Khajiit and Argonians shares one face per sex), moving fingers and faces, grass clutter, music and speech,
+low-detail distance meshes, and one server process holding several worlds (each world uses its own save file for now).
+`cache/` is converted game data: keep it local, never commit it.
 
-## Dependencies
+## Shared creatures
 
-- Python 3.10+ (standard library only for the servers/crypto)
-- An Oodle decompressor library for the `.dat` tools (the open-source `ooz` build
-  works)
+Online, the server owns creatures, fights, health and death; the client draws what it reports and
+sends hits. Without a server nothing fights: the rules exist once, in Godhead's `eso_creatures.py`.
+Creatures come from `content/N.json`. They walk on `cache/N/nav.bin`, which `PLAY.bat` makes on
+first start; after moving a creature, delete that file or run Godot with `--world=N --bake=1`, and restart the server.
 
-## License
+Checks against a running server: `--fight=1` (attack), `--fight=watch` (look on from a second
+client), `--fight=lose` (stand still and die).
 
-MIT (see `LICENSE`).
+## Bal Foyen, the second land
+
+World 140 is made like the first, nearly all of it from the same tools: `export_world.py 140`, `eso_doors.py`, `surfaces.py`, then `--bake=1` and `--walkable=1`,
+`crowd_spots.py`, `find_spots.py`, `chest_spots.py`, `finds.py` and `trim_nav.py` with UESP's location log of that zone. Its quests stand in `content/real_quests_140.json`
+(run `local_quests.py` for world 139 first, then for 140: one `talk.json` holds both). If By Sea, then Crossroads, where one chooses between Breaking the Tide at the docks and
+Zeren in Peril at the fort; and Salt of the Earth, Finding the Family, Unorthodox Tactics and The Bard of Hounds. Warning Davon's Watch is left out: it ends in Stonefalls.
+ESO's: every word, step and marker, who gives what, and the looks. From UESP's log: where people, soldiers, foes, finds and chests are. Ours: how many foes, that nobody walks ahead
+to show the way, the size of the attacks on docks and fort, and `sea_level` 93 in `cache/140/world.json`, told from where docks float, foam and shells lie. Ponds have no water yet.
+`"onward"` in `content/139.json` takes a player over when Escape from Bleakrock ends. `"shrines"` are the wayshrines: E there opens the map to travel. The server keeps which ones a character knows and where they stand in each land.
+
+## The map
+
+M opens ESO's own map: its pictures, the towns and dungeons with a map of their own, and every place with its sign. `tools/export_map.py CACHE 139 140 300` takes
+them from your install in a few seconds (`CACHE/N/map.json`, `CACHE/ui/maps`). Wheel: nearer or farther, drag: move, right click: from a town or cave to the land, click on a
+sign: into the town or cave, F: a mark of one's own, which the compass shows too. Beside it stand the quests (a click follows one) and the lands. At a wayshrine E opens it to travel: known wayshrines
+shine, a click asks and goes, also to another land. Places appear once one has come near; the server keeps which (the deed `place`, table `found`).
+ESO's: pictures, positions, names, signs, the size of window and signs, ten steps of zoom. Ours: 45 metres count as near, every sign is the full one once found, and when the
+town's map opens by itself. Not there: the map of all Tamriel, paying to travel from anywhere, filters and key. A land without `map.json` keeps the list at its wayshrines.
+Checks: `python3 server/test_places.py`, and `--mapshot=PREFIX --glide=1.2` with a server walks past every place and takes pictures.
+
+## Races
+
+`tools/export_person.py` shapes one shared body into each race with the game's own shaping rigs (files 127349
+male, 127345 female). Each holds 125 labelled poses such as `Altmer::face::Handsome` and `Orc::body::Muscular`.
+In `content/people.json` set `race` (Altmer, Argonian, Bosmer, Breton, Dunmer, Imperial, Khajiit, Nord, Orc, Redguard),
+`face` and `build`. Khajiit and Argonians also need their own head part (3 and 2). Fingers and lips follow the
+bones each part lists itself. `tools/lineup.tscn` draws a studio line-up to check the result.
+
+## People from the game's own records
+
+`content/people.json` now only needs an NPC number: `"maesa": {"npc": 24361}`. `tools/npc_look.py` follows it through
+the depot (table 8 NPC -> 6 -> 7 body lists, 136 look, 124 outfit, 88 garments, 81 colours) for race, sex, build,
+face, hair, beard, skin tone, clothes and dyes. Where the game allows several options, the NPC number picks one, so
+a person always looks the same here. Still approximate: which pose sits at which corner of the face and build
+triangles, the 26 fine face sliders, eye colour, face markings and wrinkles (read, not drawn), and how a skin tone is
+blended. Where people stand and what they say is ours; names and roles come from UESP (CC BY-SA).
+
+`content/kinds.json` sets how each type behaves: speeds, who helps whom, special moves. The server and the client both read it.
+Controls: Shift sprint, C sneak, Q or the same direction twice to dodge, click to attack, hold and let go for a heavy attack,
+right mouse button block, click while blocking to bash (or to break free when held). The green bar is stamina: all of these cost some.
+Block an enemy's heavy blow and it is Off Balance: that is the moment for a heavy attack. Red ground is about to be hit, and a dodge
+does not help there unless it takes you out of it.
+E takes loot, opens chests, talks and trades. I opens the bag, 1 and 2 drink a healing draught or a draught of vigor.
+A lock has five pins: choose one with the mouse or A/D, hold the click to push it down, let go the moment it shakes. Too long and the pick breaks.
+Offline play keeps the older, simpler creature behaviour: no special moves, group help or patrols.
+
+`tools/export_clips.py cache/people Sneak=527975:loop SneakIdle=309713:loop Sneak2=139279:loop SneakIdle2=139275:loop SneakB=658157:loop SneakIdleB=560381:loop Block=36653:loop Block1=1750:loop Block2=1786:loop BlockS=1726:loop BlockB=262901:loop Out1=1998 Away1=1996 OutS=55946 AwayS=55918 Out2=2002 Away2=2001 AwayB=33705 OutF=46900 AwayF=46899 IdleF=734845:loop RunF=50545:loop WalkF=72635:loop SprintF=527737:loop SneakF=527975:loop SneakIdleF=309713:loop BlockF=233199:loop BashF=170449 SwingF=2656799 ChargeF=176959+176961 HoldF=176967:loop SmashF=176963 SwingB=186777+186771+254655 ChargeB=186949+186943 HoldB=186947:loop SmashB=186953 Idle1=1755:loop Idle2=1788:loop IdleB=46580:loop Run1=179729:loop Run2=47926:loop RunB=47927:loop Walk1=181231:loop Walk2=53774:loop WalkB=187151:loop Attack=738121+738129+738123@0.6 Swing1=606893+606897+606901@0.6 Swing2=609711+609719+609713@0.6 Shoot=624001 Pick=1153275:loop Drink=638845 Pickup=3259231 RollF=263117 RollB=263385 RollL=263589 RollR=263587 Charge1=607037+607029 Hold1=607033:loop Smash1=607039+607031@0.8 Charge2=609697+609689 Hold2=609693:loop Smash2=609699+609691@0.8 Bash1=57592 BashS=254373 Bash2=58618 BashB=262897 Sprint=1931:loop Sprint@F=609463:loop Sprint1=527737:loop Sprint2=135799:loop SprintB=138489:loop Tired=806843:loop Dash=1929:loop Dash@F=544277:loop`
+writes the animations all people share beyond the basic set. The numbers are not picked by eye: `cache/stats/moves.csv` (from
+`tools/eso_tables.py`) lists, for each weapon stance, which clip ESO plays for idle, walk, run, block, sneak and so on, for men and for
+women. `X@F` is what a woman plays for `X`.
+
+`tools/export_poses.py content/people.json cache/stats cache/people cache/weapons` gives everybody their own ESO posture: how they stand,
+their fidgets, their walk and what they hold (a mug, a hammer, a rake). People whose record names no posture have ESO's standard stand.
+
+Weapons stay sheathed until a fight (`scripts/arms.gd`): one-handed ones on the left hip, two-handed ones, bows and shields on the back.
+`tools/export_weapons.py cache/weapons 361 362 363 364 285 283 293 492 356 1116 1117 527 495 517` converts the ones we use, and
+`"arms": [numbers]` in `content/kinds.json` or on one person says who carries what. Z draws or puts away by hand.
+
+E talks, E again agrees, walking away declines, J opens the journal. `content/quests.json` is for quests of one's own and is empty: every quest
+on the island is ESO's. Quests, gold and skills need the server. Headless checks: `--quest=1 --only=q3988` plays a quest,
+`--quest=look` prints the journal, `--fall=1` drops the player under the world, `--where=1` lists the floors around each person.
+
+`tools/crowd_spots.py` finds where NPCs stand from the location log a person can download from UESP's log viewer.
+Checked on eight people recorded in 3D it is 1 to 3.5 m off. It gives no heights: `--bake=1 --from=x,y,z --radius=2000 --out=FILE`
+maps the walkable ground for it, and `--where=1` shows who ended up on the wrong storey.
+
+`content/items.json` holds items, drops, locks and wares (our own writing); `scripts/things.gd` shows them. Loot, bag, chests and trade need the server.
+`tools/export_prop.py cache/props chest=168531` converts the treasure chest with its own opening motion.
+`tools/chest_spots.py` finds where chests appear from the same UESP location log. `--chests=1 --offline=1` checks that every spot leaves room to stand,
+`--loot=NAME` plays kill, loot, lock, sell, buy and drink through the server with that trader.
+
+## Light and materials
+
+The world is lit the way the real game lights it, in shaders of our own (`shaders/light.gdshaderinc` has the formulas). `tools/export_world.py` brings over, from your own installation, each model's surface-detail, shine and two-layer blending pictures, its true normals and corner colours, the painted ground tint, and skies: sun, sky, fog and cloud colours for day, dusk and night plus the reflection picture.
+
+- A game day lasts 20955 seconds, like the real one. `--hour=12` holds the clock.
+- Our own choices, not the game's: which sky each world gets (the table that links them has not been found; see `SKY` in the exporter), the sun's path, brightness 1.35, how the clouds are laid over the sky, the ripples on the water, and extra general light in caves until lamps are lights.
+- People and creatures get the game's light but not yet their surface-detail and shine pictures. Weather and dyes are not done.
+- It draws with Forward+ and falls back to OpenGL on graphics cards without Vulkan.

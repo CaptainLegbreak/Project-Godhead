@@ -1,0 +1,276 @@
+{
+ "name": "Eyevea",
+ "start": [
+  884,
+  109.5,
+  711
+ ],
+ "start_yaw": 90,
+ "places": [
+  {
+   "name": "Eyevea Wayshrine",
+   "pos": [
+    888.9,
+    108.8,
+    710.9
+   ]
+  },
+  {
+   "name": "Traveler Falls",
+   "pos": [
+    593.4,
+    179.5,
+    761.9
+   ]
+  },
+  {
+   "name": "Merchant Area",
+   "pos": [
+    833.8,
+    147.7,
+    859.7
+   ]
+  },
+  {
+   "name": "Banking District",
+   "pos": [
+    774.7,
+    161.7,
+    672.9
+   ]
+  },
+  {
+   "name": "Vaifa's House of Enchantment and Admixtures",
+   "pos": [
+    874.4,
+    148.7,
+    835.4
+   ]
+  },
+  {
+   "name": "Guild Vault and Baggery",
+   "pos": [
+    797.7,
+    162.6,
+    667.8
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "name": "Lugolg gro-Goldog",
+   "role": "Blacksmith",
+   "pos": [
+    856.5,
+    146.0,
+    869.5
+   ],
+   "body": "lugolg"
+  },
+  {
+   "name": "Areshu",
+   "role": "Weaponsmith",
+   "pos": [
+    858.5,
+    144.9,
+    890.5
+   ],
+   "body": "areshu"
+  },
+  {
+   "name": "Vilgis",
+   "role": "Armorer",
+   "pos": [
+    884.5,
+    144.8,
+    890.5
+   ],
+   "body": "vilgis"
+  },
+  {
+   "name": "Safir",
+   "role": "Tailor",
+   "pos": [
+    886.5,
+    144.9,
+    893.5
+   ],
+   "body": "safir"
+  },
+  {
+   "name": "Donallir",
+   "role": "Grocer",
+   "pos": [
+    873.5,
+    144.9,
+    903.5
+   ],
+   "body": "donallir"
+  },
+  {
+   "name": "Bivala Aralen",
+   "role": "Merchant",
+   "pos": [
+    865.5,
+    145.0,
+    904.5
+   ],
+   "body": "bivala"
+  },
+  {
+   "name": "Romehdi",
+   "role": "Brewer",
+   "pos": [
+    875.5,
+    144.7,
+    880.5
+   ],
+   "body": "romehdi"
+  },
+  {
+   "name": "Tangarion",
+   "role": "Carpenter",
+   "pos": [
+    849.5,
+    146.7,
+    919.5
+   ],
+   "body": "tangarion"
+  },
+  {
+   "name": "Tohrad at-Areshu",
+   "role": "Clothier",
+   "pos": [
+    846.5,
+    146.7,
+    919.5
+   ],
+   "body": "tohrad"
+  },
+  {
+   "name": "Vaifa",
+   "role": "Enchanter",
+   "pos": [
+    868.5,
+    146.2,
+    821.5
+   ],
+   "body": "vaifa"
+  },
+  {
+   "name": "Hirume",
+   "role": "Banker",
+   "pos": [
+    798.5,
+    160.8,
+    683.5
+   ],
+   "body": "hirume"
+  },
+  {
+   "name": "Karnellas",
+   "role": "Trader",
+   "pos": [
+    861,
+    109.5,
+    741
+   ],
+   "body": "karnellas"
+  },
+  {
+   "name": "Zessura",
+   "role": "Enchanter",
+   "pos": [
+    546.5,
+    178.0,
+    702.5
+   ],
+   "body": "zessura"
+  },
+  {
+   "name": "Shalidor",
+   "role": "Arch-Mage",
+   "body": "shalidor",
+   "pos": [
+    685.3,
+    133.1,
+    786.2
+   ],
+   "yaw": 0.0,
+   "real": true
+  }
+ ],
+ "note": "Names and roles: UESP (CC BY-SA 2.5). Positions chosen by us next to matching props. What they say comes from your own ESO files.",
+ "creatures": [
+  {
+   "type": "bear",
+   "name": "Smarbjorn",
+   "pos": [
+    899,
+    109.5,
+    702
+   ],
+   "reach": 2.5
+  },
+  {
+   "type": "guar",
+   "name": "Bulpy",
+   "pos": [
+    757,
+    162,
+    672
+   ],
+   "reach": 2.4
+  },
+  {
+   "type": "senche",
+   "name": "Zurguri",
+   "pos": [
+    842,
+    148,
+    851
+   ],
+   "reach": 2.8
+  },
+  {
+   "type": "monkey",
+   "pos": [
+    606,
+    180,
+    770
+   ],
+   "reach": 1.3
+  },
+  {
+   "type": "monkey",
+   "pos": [
+    584,
+    180,
+    771
+   ],
+   "reach": 1.3
+  },
+  {
+   "type": "cat",
+   "pos": [
+    868,
+    146,
+    893
+   ],
+   "reach": 1.7
+  },
+  {
+   "type": "clannfear",
+   "name": "Escaped Clannfear",
+   "pos": [
+    613,
+    180,
+    742
+   ],
+   "hostile": true,
+   "health": 160,
+   "damage": 11,
+   "reach": 3.2
+  }
+ ]
+}
