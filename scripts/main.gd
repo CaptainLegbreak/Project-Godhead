@@ -158,11 +158,14 @@ func addon_deed(what: String, id: String) -> void:
 		"use": net.deed("use", 0, id)
 		"answer": answer(int(id))
 		"part": part()
-## Real lights for the fittings nearest to the player, a few at a time.
-var lamps := []; var lamp_t := 0.0; var lamp_at := Vector3.ZERO
+## ESO's own lights, or, for a world converted before they were read, a guess for the fittings nearest to the player.
+var eso_lamps: Lamps; var lamps := []; var lamp_t := 0.0; var lamp_at := Vector3.ZERO
 func _lamps(p: Vector3) -> void:
+	if eso_lamps == null: eso_lamps = Lamps.new(); add_child(eso_lamps); eso_lamps.setup(world.dir)
+	if eso_lamps.all: eso_lamps.follow(p, heaven.hours, get_process_delta_time())
 	lamp_t -= get_process_delta_time(); if lamp_t > 0 and p.distance_to(lamp_at) < 8: return
-	lamp_t = 0.4; lamp_at = p; heaven.below(things.indoors(p)); var near := world.flames.filter(func(f): return f[0].distance_squared_to(p) < 2500.0); near.sort_custom(func(a, b): return a[0].distance_squared_to(p) < b[0].distance_squared_to(p))
+	lamp_t = 0.4; lamp_at = p; heaven.below(things.indoors(p)); if eso_lamps.all: return
+	var near := world.flames.filter(func(f): return f[0].distance_squared_to(p) < 2500.0); near.sort_custom(func(a, b): return a[0].distance_squared_to(p) < b[0].distance_squared_to(p))
 	while lamps.size() < 16: var l := OmniLight3D.new(); l.omni_attenuation = 1.3; add_child(l); lamps.append(l)
 	for i in lamps.size():
 		lamps[i].visible = i < near.size()
@@ -518,7 +521,7 @@ func _bake(d: String) -> void:
 	var f := FileAccess.open(arg("out", d + "/nav.bin"), FileAccess.WRITE); f.store_buffer(b.data_array); f.close(); print("wrote nav.bin, ", cells.size(), " cells"); get_tree().quit()
 func _shots(out: String) -> void:
 	var cam := Camera3D.new(); cam.far = 4000; cam.fov = 60; add_child(cam); cam.make_current(); player.set_physics_process(false); hud.visible = false
-	var v = JSON.parse_string(FileAccess.get_file_as_string("res://content/shots.json"))
+	var v = JSON.parse_string(FileAccess.get_file_as_string(arg("views", "res://content/shots.json")))
 	if arg("book") != "": player.position = Vector3(1019, 107, 927); things.finds.open(things.finds.data.books[arg("book")]); for f in 20: await get_tree().process_frame
 	if arg("book") != "": await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_jpg(out + "/book.jpg", 0.9); things.finds.turn(1); await get_tree().process_frame; await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_jpg(out + "/book2.jpg", 0.9); things.finds.shut()
 	var from := int(arg("from", "0"))

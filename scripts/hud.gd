@@ -218,7 +218,7 @@ func _draw_compass() -> void:
 		for s in q.spots: pins.append([Vector3(s.x, here.y, s.y), "quest_icon_assisted", q.name, 32.0])
 	var at_: Atlas = win.atlas; if at_.goal and at_.goal.world == at_.here(): pins.append([Vector3(at_.goal.at.x, here.y, at_.goal.at.y), "goal", EsoUi.text("SI_TOOLTIP_UNIT_MAP_PLAYER_WAYPOINT"), 32.0])
 	for q in at_.land(at_.here()).get("pois", []):
-		var to := Vector3(q.pos[0], here.y, q.pos[1]); if to.distance_to(here) < 120: pins.append([to, "poi:%s_%s" % [q.icon, "complete" if at_.known.has("%s:%d" % [at_.here(), q.id]) else "incomplete"], q.name, 36.0])
+		var to := Vector3(q.pos[0], here.y, q.pos[1]); if to.distance_to(here) < 250: pins.append([to, "poi:%s_%s" % [q.icon, "complete" if at_.known.has("%s:%d" % [at_.here(), q.id]) and at_.done(q) else "incomplete"], q.name, 36.0])
 	pins.sort_custom(func(a, b): return a[0].distance_squared_to(here) > b[0].distance_squared_to(here))
 	for q in pins:
 		var d: Vector3 = q[0] - here; var x: float = clampf(at.call(atan2(d.x, -d.z)), 8, w - 8) if q[1] in ["quest_icon_assisted", "goal"] else at.call(atan2(d.x, -d.z)); if x < -20 or x > w + 20: continue

@@ -3,7 +3,7 @@ Run export_world.py for a world first. Needs $ESO_DEPOT and $OOZ_LIB like the ot
 
 CACHE/WORLD/map.json:
   {"maps": [{"id", "name", "kind": "zone" | "town" | "dungeon", "rect": [x, z, width, depth] in metres of that world, "grid": [across, down], "art": "stonefalls/bleakrock_base"}],
-   "pois": [{"id", "name", "pos": [x, z], "icon": "poi_town", "shrine": true for a wayshrine}]}
+   "pois": [{"id", "name", "pos": [x, z], "icon": "poi_town", "shrine": true for a wayshrine, "quests": what is to be done there}]}
 CACHE/ui/maps/ART_N.dds are the squares a map is put together from, CACHE/ui/maps/poi/ the signs of its places.
 
 The depot names its pictures in file 0xffffff (ZOSFT): three groups of compressed blocks, where the last block of the second group
@@ -49,7 +49,7 @@ def pois(zone,N,V):
         for o in range(46,min(len(b)-20,90)):
             a=V.get(u4(b,o),'');c=V.get(u4(b,o+4),'')
             if a.endswith('_incomplete.dds') and c.endswith('_complete.dds') and '/poi/' in a:
-                if zone in(u4(b,k) for k in(o+12,o+16)) and N.get(i):P.append(dict(id=i,name=N[i],pos=[i4(b,34)/100,i4(b,38)/100],icon=os.path.basename(c)[:-len('_complete.dds')],shrine='wayshrine' in c))
+                if zone in(u4(b,k) for k in(o+12,o+16)) and N.get(i):P.append(dict(id=i,name=N[i],quests=[u4(b,46+4*j) for j in range(u4(b,42))],pos=[i4(b,34)/100,i4(b,38)/100],icon=os.path.basename(c)[:-len('_complete.dds')],shrine='wayshrine' in c))
                 break
     return sorted(P,key=lambda p:p['id'])
 def picture(i,to):

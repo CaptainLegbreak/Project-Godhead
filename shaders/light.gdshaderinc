@@ -29,7 +29,11 @@ float shine(vec3 n, vec3 l, vec3 v, float gloss) {
 	return (p + 1.0) / 8.0 * pow(max(dot(n, h), 0.0), p) * nl / (max(nl, dot(n, v)) * max(dot(h, l), 0.0) + 0.001);
 }
 void light() {
-	vec3 c = LIGHT_COLOR / PI * ATTENUATION;
+	float a = ATTENUATION;
+	// ESO's own lights (scripts/lamps.gd) fade as (1 - distance / reach) ^ sharpness. The engine hands over (1 - x^4)^2 instead, x being
+	// distance / reach, so x is worked out from that; the sharpness comes where other lights say how much they shine, which is 1 for all of those.
+	if (!LIGHT_IS_DIRECTIONAL && abs(SPECULAR_AMOUNT - 1.0) > 0.0005) a = pow(1.0 - pow(clamp(1.0 - sqrt(a), 0.0, 1.0), 0.25), SPECULAR_AMOUNT);
+	vec3 c = LIGHT_COLOR / PI * a;
 	DIFFUSE_LIGHT += c * spread(dot(NORMAL, LIGHT));
 	SPECULAR_LIGHT += c * v_spec * shine(NORMAL, LIGHT, VIEW, v_gloss);
 }

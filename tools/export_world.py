@@ -1,4 +1,5 @@
-"""Convert one world from your own ESO depot into files the Amaranth client loads.  usage: export_world.py WORLD OUTDIR"""
+"""Convert one world from your own ESO depot into files the Amaranth client loads.  usage: export_world.py WORLD OUTDIR
+With --again as a third word it only reads the placing of things, the lights and the sky anew, for a world converted before (seconds instead of minutes)."""
 import sys,os,json,collections,zlib
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from depot import *;from gr2 import GR2
@@ -47,11 +48,53 @@ def shade(v,u,fall):
     if 'DiffuseColor0' in q:C=np.ascontiguousarray(v['DiffuseColor0'][u]).view('u1').reshape(k,4)
     if 'TextureCoord1' in q:U2=np.nan_to_num(np.ascontiguousarray(v['TextureCoord1'][u]).view('<i2').reshape(k,-1)[:,:2].astype('<f4')/1024)
     return N.astype('<f4').tobytes()+T.astype('<f4').tobytes()+U2.tobytes()+C.tobytes()
-# Which of the game's skies each world gets. The skies are the game's own; which world uses which is OUR choice, because that link has not been found.
-SKY={139:354,300:150,426:207,142:502}
+INSIDE={142:502}    # worlds that lie wholly underground: which of ESO's moods for the inside they have is OUR choice, as nothing found so far says it
+def skies(q):
+    """The sky of a world: its zone names it three times in a row, somewhere behind the places on its map."""
+    if q in INSIDE:return INSIDE[q]
+    S,D=table(135),table(146)
+    for z in table(50).values():
+        if int.from_bytes(z[45:49],'big')!=q:continue
+        for o in range(72,260):
+            i=int.from_bytes(z[o:o+4],'big')
+            if z[o:o+4]==z[o+4:o+8]==z[o+8:o+12] and (i in S or i in D) and i>3:return i
+    return 150
+def pieces(d,at=(0,0)):
+    """Things and lights in one file of placements: a count and 96 bytes each (model number 17th), then a count and 312 bytes each.
+    Numbers of a light, as ESO's shaders and waveforms use them: 15-17 colour, 19 strength, 20 reach in metres, 21 how sharply it fades, 23-25 its stretch,
+    26-28 share of its strength by day, at dusk and at night, 29 how it flickers, 31 angle, 34 kind (1: a spotlight)."""
+    n,=struct.unpack_from('<I',d,4);w=np.frombuffer(d,'<u4',24*n,8).reshape(n,24);f=w.view('<f4')
+    O=np.column_stack([w[:,17],at[0]+f[:,7],f[:,8],at[1]+f[:,9],f[:,4],f[:,5],f[:,6]])
+    o=8+96*n;c,=struct.unpack_from('<I',d,o);w=np.frombuffer(d,'<u4',78*c,o+4).reshape(c,78);f=w.view('<f4');L=[]
+    for a,b in zip(w,f):
+        if b[15:18].max()<=0 or b[19]<=0:continue
+        L.append(dict(pos=[round(float(at[0]+b[7]),2),round(float(b[8]),2),round(float(at[1]+b[9]),2)],turn=[round(float(v),3) for v in b[4:7]],colour=[round(float(v),4) for v in b[15:18]],
+            power=round(float(b[19]),2),reach=round(float(b[20]),2),fade=round(float(b[21]),2),stretch=[round(float(v),2) for v in b[23:26]],hours=[round(float(v),2) for v in b[26:29]],
+            flicker=int(a[29]),angle=round(float(b[31]),1),spot=int(a[34]==1)))
+    return O,L
+def placed(q):
+    """Everything that stands in a world, tile by tile. (Family 0x48 holds the trees once more, in one piece.)"""
+    O=[];L=[]
+    for i in np.where((g==q)&(fam==0x40)&(l==21))[0]:
+        o_,l_=pieces(decode(r[i]),(a[i]*250,b[i]*250));O.append(o_);L+=l_
+    return np.concatenate(O) if O else np.zeros((0,7)),L
+def lights(q,out,L):
+    """CACHE/N/lights.json: the lights, and how each kind of flicker goes: [least, most, shortest and longest time between changes]."""
+    W=table(111);json.dump(dict(lights=L,flicker={i:[round(float(v),3) for v in struct.unpack_from('<4f',W[i],25)] for i in {l['flicker'] for l in L} if i in W}),open(out+'/lights.json','w'),separators=(',',':'))
+def again(q,out):
+    I=json.load(open(out+'/world.json'));O,L=placed(q);ids=np.array([m['id'] for m in I['models']]);known=np.isin(O[:,0].astype(int),ids)
+    print('things',len(O),'before',I['objects'],'of models not converted yet',int((~known).sum()),'lights',len(L));O=O[known];o=np.argsort(ids)
+    Q=O.astype('<f4');Q[:,0]=o[np.searchsorted(ids[o],O[:,0].astype(int))];Q.tofile(out+'/objects.f32');lights(q,out,L);I['objects']=len(Q);s=lighting(q)
+    if s and s!=I.get('sky'):
+        print('sky',(I.get('sky') or {}).get('id'),'->',s['id']);I['sky']=s;x=row(s['cube'])
+        if x is not None:open(out+'/around.rgbah','wb').write(decode(x)[128:])
+        for t in {s['stars']}|{c['tex'] for c in s['clouds']}:
+            x=row(t) if t else None;d=decode(x) if x is not None else b'';j=d.find(b'DDS ',0,64)
+            if j>=0:open(f'{out}/tex/{t}.dds','wb').write(d[j:])
+    json.dump(I,open(out+'/world.json','w'))
 def lighting(q):
     """Sun, sky and fog for day, dusk and night, and the picture of the surroundings."""
-    S,D=table(135),table(146);e=SKY.get(q,150)
+    S,D=table(135),table(146);e=skies(q)
     if e not in S and e not in D:return None
     if e not in S: # underground: no sun, no sky, only fog and surrounding light
         z=D[e];f=lambda o,n=3:[round(float(x),5) for x in struct.unpack_from('<%df'%n,z,o)];R=dict(id=e,cube=int.from_bytes(z[321:325],'big'),stars=0,clouds=[],inside=True)
@@ -91,11 +134,7 @@ def main(q,out):
     for m in mats:
         t=int.from_bytes(T41[m][33:37],'big') if m in T41 else 0;ground.append(t);tex.add(t)
         n=int.from_bytes(T41[m][37:41],'big') if m in T41 else 0;tex.add(n);under.append([n]+([round(float(x),4) for x in struct.unpack_from('<fff',T41[m][41:49]+T41[m][25:29])] if m in T41 else [0,0,4]))
-    O=[]
-    for i in s[l[s]==21]:
-        d=decode(r[i]);n,=struct.unpack_from('<I',d,4);w=np.frombuffer(d,'<u4',24*n,8).reshape(n,24);f=w.view('<f4')
-        if n:O.append(np.column_stack([w[:,17],a[i]*250+f[:,7],f[:,8],b[i]*250+f[:,9],f[:,4],f[:,5],f[:,6]]))
-    O=np.concatenate(O) if O else np.zeros((0,7));ids=np.unique(O[:,0]).astype(int);models=[];blob=bytearray();fine=bytearray();miss=[];names=collections.Counter()
+    O,L=placed(q);lights(q,out,L);ids=np.unique(O[:,0]).astype(int);models=[];blob=bytearray();fine=bytearray();miss=[];names=collections.Counter()
     for mi in ids:
         x=row(mi)
         if x is None:miss.append(int(mi));models.append(dict(id=int(mi),surfaces=[]));continue
@@ -140,4 +179,4 @@ def main(q,out):
     if not os.path.exists(out+'/spawn.txt'):open(out+'/spawn.txt','w').write(','.join(str(round(v*10)) for v in st) if st else '0,0,0')
     print('world',q,wm,hm,'tiles',nx*nz,'materials',len(mats),'objects',len(Q),'models',len(ids),'missing',miss,'blob MB',len(blob)//2**20,'textures',len(fmt))
     print('ground',[(t,fmt.get(t)) for t in ground]);print(collections.Counter(tuple(v[3:]) for v in fmt.values()));print('mesh name tails',names.most_common(12));print('no tex surfaces',sum(x['tex'] not in fmt for m in models for x in m['surfaces']),'of',sum(len(m['surfaces']) for m in models))
-if __name__=='__main__':main(int(sys.argv[1]),sys.argv[2])
+if __name__=='__main__':(again if '--again' in sys.argv else main)(int(sys.argv[1]),sys.argv[2])

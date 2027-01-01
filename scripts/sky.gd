@@ -6,7 +6,7 @@ const NAMES := {"eso_sun_dir": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3(0.
 const DAY := 20955.0  ## seconds in one of the game's days
 static var ready_ := false
 static var plain_cube: Cubemap
-var sun := DirectionalLight3D.new(); var env := Environment.new(); var mat := ShaderMaterial.new(); var data: Dictionary; var under := false; var hour := 12.0; var fixed := false; var _next := 0.0
+var sun := DirectionalLight3D.new(); var env := Environment.new(); var mat := ShaderMaterial.new(); var data: Dictionary; var under := false; var hour := 12.0; var hours := Vector3(1, 0, 0); var fixed := false; var _next := 0.0
 
 ## The shaders look these up by name, so they must exist before any of them loads.
 static func globals() -> void:
@@ -48,7 +48,7 @@ func _process(d: float) -> void:
 
 ## Day from 6 to 18, night from 20.5 to 3.5, dusk and dawn between them.
 func apply() -> void:
-	var off := absf(hour - 12.0); var night := smoothstep(7.4, 8.6, off); var dusk := smoothstep(4.8, 6.4, off) * (1.0 - night)
+	var off := absf(hour - 12.0); var night := smoothstep(7.4, 8.6, off); var dusk := smoothstep(4.8, 6.4, off) * (1.0 - night); hours = Vector3((1 - dusk) * (1 - night), dusk * (1 - night), night)
 	var v := {}
 	for k in data.day:
 		if data.day[k] is Array: v[k] = _c(data.day[k]).lerp(_c(data.dusk[k]), dusk).lerp(_c(data.night[k]), night) if night == 0.0 else _c(data.dusk[k]).lerp(_c(data.night[k]), night)

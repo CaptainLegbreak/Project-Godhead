@@ -13,7 +13,7 @@ set GODOT=godot\Godot_v4.4.1-stable_win64
 rem Tell Godot about the Lua extension before its first start.
 if exist addons\lua-gdextension if not exist .godot\extension_list.cfg (md .godot 2>nul & echo res://addons/lua-gdextension/luagdextension.gdextension>.godot\extension_list.cfg)
 rem Godot keeps a list of the scripts it knows. Rebuild it when it is missing or older than the newest script.
-findstr /c:"atlas.gd" ".godot\global_script_class_cache.cfg" >nul 2>nul || %GODOT%_console.exe --headless --path . --import
+findstr /c:"lamps.gd" ".godot\global_script_class_cache.cfg" >nul 2>nul || %GODOT%_console.exe --headless --path . --import
 for %%W in (139 140 300) do if exist "content\%%W.json" if exist "cache\%%W\world.json" if not exist "cache\%%W\nav.bin" %GODOT%_console.exe --headless --path . -- --world=%%W --bake=1
 rem One server holds every world. If it is already running, the second copy just closes.
 where py >nul 2>nul && (start "Godhead server" /min py -3 server\eso_orchestrator.py & goto run)

@@ -2,6 +2,7 @@ class_name Atlas extends Node
 ## The map (M), with ESO's own pictures, signs and places (tools/export_map.py), and the way from one wayshrine to another.
 ## Places appear once the character has been near them; the server keeps which (the deed "place").
 ## ESO's: pictures, where every sign stands, sizes of signs and window, ten steps of zoom, 1.3 times the picture's own size as the nearest look.
+## ESO's too: which quests have to be done before the sign of a place is full.
 ## Ours: how near one has to come, and when the map of a town is shown instead of the land's.
 const PIN := {"player": 16.0, "quest": 32.0, "poi": 40.0}
 const SEEN := 45.0        ## metres from the middle of a place at which it counts as found (the server allows a little more)
@@ -83,6 +84,10 @@ func _hold() -> void:  # the edge of the map never comes inside the window
 func _zoom(by: float, at: Vector2) -> void:
 	var was := metres(at); zoom = clampf(zoom + by, 0, 1); var now := metres(at); eye += (was - now) / Vector2(map.rect[2], map.rect[3]); _hold()
 func centre_on(at: Vector2) -> void: eye = (at - Vector2(map.rect[0], map.rect[1])) / Vector2(map.rect[2], map.rect[3]); _hold()
+## ESO's sign is hollow until the quests of a place are done. Places without any are full once found.
+func done(p: Dictionary) -> bool:
+	var over_ := {}; for q in g.quests.last.get("quests", []): if q.done: over_[q.id] = true
+	return p.get("quests", []).all(func(n): return over_.has("q%d" % int(n)))
 ## Out of a town or cave to the land around it.
 func out() -> void: if map.kind != "zone": turn_to(world, land(world).maps[0])
 # -- the picture ----------------------------------------------------------------------
@@ -92,7 +97,7 @@ func _pins() -> Array:
 	for p in land(world).get("pois", []):
 		if not known.has("%s:%d" % [world, p.id]) and not (p.shrine and travel.has(p.name)) or not inside(map, p.pos[0], p.pos[1]): continue
 		var to: bool = p.shrine and travel.has(p.name) and p.name != from
-		a.append(["shrine" if p.shrine else "poi", spot(p.pos[0], p.pos[1]), p.name, pic("poi/%s_%s.dds" % [p.icon, "glow" if to else "complete"]), PIN.poi, p])
+		a.append(["shrine" if p.shrine else "poi", spot(p.pos[0], p.pos[1]), p.name, pic("poi/%s_%s.dds" % [p.icon, "glow" if to else "complete" if done(p) else "incomplete"]), PIN.poi, p])
 	if world == here():
 		for q in g.quests.last.get("quests", []):
 			if q.done: continue

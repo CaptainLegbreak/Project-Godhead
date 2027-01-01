@@ -123,7 +123,10 @@ people's battle cries, which the game keeps in a compressed form of its own. The
 `--hear=FILE.wav` records what comes out and lists what was played.
 
 Cave mouths are holes in the ground: chunk 7 of a ground tile is a mask (16 bits per square), written to `holes.json` by `export_world.py`.
-Indoors the sun is off and the nearest 16 torches, candles and fires give real light; their colours and reach are our own choice.
+The lights are ESO's own (`lights.json`, `scripts/lamps.gd`): place, colour, strength, reach, sharpness, share by day, dusk and night, and flicker stand behind the things in
+each tile of a world, and they fade as in ESO's shaders, (1 - distance / reach) ^ sharpness. The nearest 64 are lit (16 on old graphics cards); an oval reach is made round, and the
+few spotlights are left out. `export_world.py N cache/N --again` adds them, and the right sky, to a world converted before, in seconds. Ours still: the dim light and the fog indoors, for
+what links a cave to one of ESO's 1,666 moods for the inside (table 146) has not been found. It is not in the doors, the rooms (92), the ambiences (53) or the triggers (75).
 `tools/foes.py TABLES LANG cache/foes.json NPC_NUMBER ...` writes how each foe really fights: its attacks with wind-up, wait, reach, angle and whether
 a bash stops them. Server and client use it by the creature's name, over `content/kinds.json`; a spawn marked `"tuned": true` keeps its own numbers.
 For Bleakrock: 14000 19086 24495 25153 24262 24385 24431 24395 53851 24372 24340 24341 1870 24338. Health follows the strength class in the record, with
@@ -195,7 +198,7 @@ M opens ESO's own map: its pictures, the towns and dungeons with a map of their 
 them from your install in a few seconds (`CACHE/N/map.json`, `CACHE/ui/maps`). Wheel: nearer or farther, drag: move, right click: from a town or cave to the land, click on a
 sign: into the town or cave, F: a mark of one's own, which the compass shows too. Beside it stand the quests (a click follows one) and the lands. At a wayshrine E opens it to travel: known wayshrines
 shine, a click asks and goes, also to another land. Places appear once one has come near; the server keeps which (the deed `place`, table `found`).
-ESO's: pictures, positions, names, signs, the size of window and signs, ten steps of zoom. Ours: 45 metres count as near, every sign is the full one once found, and when the
+ESO's: pictures, positions, names, signs, the size of window and signs, ten steps of zoom. A sign stays hollow until the quests ESO lists for that place are done, and the compass shows places from 250 metres. Ours: 45 metres count as near, and when the
 town's map opens by itself. Not there: the map of all Tamriel, paying to travel from anywhere, filters and key. A land without `map.json` keeps the list at its wayshrines.
 Checks: `python3 server/test_places.py`, and `--mapshot=PREFIX --glide=1.2` with a server walks past every place and takes pictures.
 
@@ -255,6 +258,6 @@ maps the walkable ground for it, and `--where=1` shows who ended up on the wrong
 The world is lit the way the real game lights it, in shaders of our own (`shaders/light.gdshaderinc` has the formulas). `tools/export_world.py` brings over, from your own installation, each model's surface-detail, shine and two-layer blending pictures, its true normals and corner colours, the painted ground tint, and skies: sun, sky, fog and cloud colours for day, dusk and night plus the reflection picture.
 
 - A game day lasts 20955 seconds, like the real one. `--hour=12` holds the clock.
-- Our own choices, not the game's: which sky each world gets (the table that links them has not been found; see `SKY` in the exporter), the sun's path, brightness 1.35, how the clouds are laid over the sky, the ripples on the water, and extra general light in caves until lamps are lights.
+- Our own choices, not the game's: the sun's path, brightness 1.35 (the curve is ESO's), how the clouds are laid over the sky, the ripples on the water, and extra general light in caves until lamps are lights.
 - People and creatures get the game's light but not yet their surface-detail and shine pictures. Weather and dyes are not done.
 - It draws with Forward+ and falls back to OpenGL on graphics cards without Vulkan.
