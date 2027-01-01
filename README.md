@@ -132,6 +132,9 @@ Flames, smoke, sparks, drifting snow, spray and the gate to Oblivion are ESO's a
 `shaders/particle.gdshaderinc`): each model's record names them, and how often, how long, how big, how fast and in what colour comes from ESO's own particle files.
 After converting a world run `export_fires.py cache N`, with the same settings as `export_world.py`. Ours: how the air stirs sparks, and that an effect is as big on
 every model. Not there: shimmering air, effects made of whole models, and the marks over fishing holes, skyshards and pure water, which have not been found.
+Grass and small plants are ESO's: `tools/export_grass.py cache N` reads which one grows in each cell of a metre and a half, and how big it is, from the ground tiles
+(`grass.bin`), and `scripts/grass.gd` plants them round the player. They sway, turn to the watcher and sink away between 30 and 60 metres as in ESO's shader.
+Ours: where inside its cell a plant stands. Bleakrock has 8,556 of them, nearly all frosted grass.
 `tools/foes.py TABLES LANG cache/foes.json NPC_NUMBER ...` writes how each foe really fights: its attacks with wind-up, wait, reach, angle and whether
 a bash stops them. Server and client use it by the creature's name, over `content/kinds.json`; a spawn marked `"tuned": true` keeps its own numbers.
 For Bleakrock: 14000 19086 24495 25153 24262 24385 24431 24395 53851 24372 24340 24341 1870 24338. Health follows the strength class in the record, with
@@ -173,7 +176,7 @@ godot --headless --path . -- --nettest=5000 --dx=0.4 --name=Aila     # needs a r
 ```
 
 ## Not done yet
-Race-specific face shapes (everyone but Khajiit and Argonians shares one face per sex), moving fingers and faces, grass clutter, music and speech,
+Race-specific face shapes (everyone but Khajiit and Argonians shares one face per sex), moving fingers and faces, music and speech,
 low-detail distance meshes, and one server process holding several worlds (each world uses its own save file for now).
 `cache/` is converted game data: keep it local, never commit it.
 

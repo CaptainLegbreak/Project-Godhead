@@ -31,6 +31,7 @@ func _ready() -> void:
 	if d.is_empty(): hud.text = "World %s has not been exported yet. Ask Claude to export it." % w; return
 	var t0 := Time.get_ticks_msec(); world = GameWorld.new(); add_child(world); world.load_world(d)
 	var burn := Fires.new(); add_child(burn); burn.setup(world.dir, world.info.models)
+	grass = Grass.new(); add_child(grass); grass.setup(world)
 	heaven = EsoSky.new(); add_child(heaven); heaven.setup(d, world.info, arg("hour"))
 	print("loaded world ", w, " in ", Time.get_ticks_msec() - t0, " ms ", world.stats)
 	var cp := "res://content/%s.json" % w; var c = JSON.parse_string(FileAccess.get_file_as_string(cp)) if FileAccess.file_exists(cp) else null
@@ -160,8 +161,9 @@ func addon_deed(what: String, id: String) -> void:
 		"answer": answer(int(id))
 		"part": part()
 ## ESO's own lights, or, for a world converted before they were read, a guess for the fittings nearest to the player.
-var eso_lamps: Lamps; var lamps := []; var lamp_t := 0.0; var lamp_at := Vector3.ZERO
+var grass: Grass; var eso_lamps: Lamps; var lamps := []; var lamp_t := 0.0; var lamp_at := Vector3.ZERO
 func _lamps(p: Vector3) -> void:
+	if grass: grass.follow(p)
 	if eso_lamps == null: eso_lamps = Lamps.new(); add_child(eso_lamps); eso_lamps.setup(world.dir)
 	if eso_lamps.all: eso_lamps.follow(p, heaven.hours, get_process_delta_time(), heaven.toward)
 	lamp_t -= get_process_delta_time(); if lamp_t > 0 and p.distance_to(lamp_at) < 8: return
