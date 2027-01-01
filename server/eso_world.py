@@ -889,6 +889,7 @@ class World:
             self._fit(arena.players[cid], cid)
             race = eso_accounts.RACES.index(c['race']) if c['race'] in eso_accounts.RACES else 0
             arena.players[cid]['look'] = (race, c['sex'] << 4 | c['look'])
+            arena.players[cid]['face'] = c['face']
             self.store.set_world(cid, number if number < 1 << 16 else 0)
             self.inside[session] = arena
             self._settle(arena)
@@ -921,7 +922,7 @@ class World:
             return (arena.roll if kind == 1 else arena.break_free)(cid, time.monotonic())
 
     def state(self, session):
-        """(own record, [(id, name, position, flags, blows, looks, skill cast last or 0)], creatures, patches of ground,
+        """(own record, [(id, name, position, flags, blows, looks, skill cast last or 0, face)], creatures, patches of ground,
         pets [(id, look, name, owner, health)]) for the session's world.
         flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, 128 fishing.
         blows: a count that goes up with each one, plus 64 for a heavy attack or 128 for a bash."""
@@ -939,7 +940,7 @@ class World:
             return (me,
                     [(i, p['name'], p['pos'], int(p['back'] is not None) | arena.showing(p) << 1
                       | int(now < p['rolled'] + arena.ROLL_TIME) << 6 | int(p['line'] is not None) << 7, p['act'],
-                      p.get('look', (0, 0)) + p['body']['looks'], p['spell'])
+                      p.get('look', (0, 0)) + p['body']['looks'], p['spell'], p.get('face', ''))
                      for i, p in sorted(arena.players.items())],
                     [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp),
                       c.state | (eso_creatures.OFF_BALANCE if now < c.off and c.state != eso_creatures.DEAD else 0)

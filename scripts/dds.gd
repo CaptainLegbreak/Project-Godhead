@@ -19,10 +19,16 @@ static func image(path: String) -> Image:
 		return Image.create_from_data(w, h, true, fmt, d.slice(128, 128 + need))
 	return Image.create_from_data(w, h, false, fmt, d.slice(128, 128 + maxi(1, (w + 3) >> 2) * maxi(1, (h + 3) >> 2) * bs))
 
-## Repeats a small image's first block so it can join a texture array of another size.
+## Another size of the same picture, so that it can join a texture array: from a larger one the largest steps are left out, a smaller one is laid side by side.
 static func fill_like(src: Image, like: Image) -> Image:
-	var bs := 8 if like.get_format() == Image.FORMAT_DXT1 else 16
-	var block := src.get_data().slice(0, bs); var out := PackedByteArray()
-	var n := like.get_data().size() / bs
-	out.append_array(block); while out.size() < n * bs: out.append_array(out)
-	return Image.create_from_data(like.get_width(), like.get_height(), like.has_mipmaps(), like.get_format(), out.slice(0, n * bs))
+	var bs := 8 if like.get_format() == Image.FORMAT_DXT1 else 16; var d := src.get_data(); var wide := src.get_width(); var high := src.get_height(); var at := 0; var out := PackedByteArray()
+	while wide > like.get_width() and src.has_mipmaps(): at += maxi(1, (wide + 3) / 4) * maxi(1, (high + 3) / 4) * bs; wide = maxi(1, wide / 2); high = maxi(1, high / 2)
+	var w := like.get_width(); var h := like.get_height(); var need := like.get_data().size()
+	while out.size() < need:
+		var bw := maxi(1, (w + 3) / 4); var bh := maxi(1, (h + 3) / 4); var sw := maxi(1, (wide + 3) / 4); var sh := maxi(1, (high + 3) / 4)
+		for y in bh:
+			var row := d.slice(at + (y % sh) * sw * bs, at + (y % sh + 1) * sw * bs); if row.size() < sw * bs: row = d.slice(0, bs); sw = 1
+			var line := PackedByteArray(); while line.size() < bw * bs: line.append_array(row)
+			out.append_array(line.slice(0, bw * bs))
+		at += sw * sh * bs; w = maxi(1, w / 2); h = maxi(1, h / 2); wide = maxi(1, wide / 2); high = maxi(1, high / 2)
+	return Image.create_from_data(like.get_width(), like.get_height(), like.has_mipmaps(), like.get_format(), out.slice(0, need))

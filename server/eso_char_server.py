@@ -95,6 +95,7 @@ def _pack_char(w, c):
     gear = [int(v) for v in c['gear'].split()]
     for i in range(9):          # what is worn, as the state message has it for others
         w.u16(gear[i] if i < len(gear) else 0)
+    eso_transport.write_str(w, c['face'])
 
 
 @registry.handler(CHAR_LIST, 'character_list')
@@ -112,7 +113,7 @@ def on_list(session, msg):
 @registry.handler(CHAR_CREATE, 'character_create')
 def on_create(session, msg):
     """0x0117: REAL persist. LOCAL payload: name, race, class, alliance, sex(u8),
-    look(str: a small number), level(u16). sex: 0 male, 1 female. Replies 0x0118."""
+    look(str: a small number, or what was chosen in the creator), level(u16). sex: 0 male, 1 female. Replies 0x0118."""
     r = eso_protocol.ByteReader(msg.payload)
     name = eso_transport.read_str(r)
     race = eso_transport.read_str(r)
@@ -120,6 +121,7 @@ def on_create(session, msg):
     alliance = eso_transport.read_str(r)
     sex = r.u8()
     look = eso_transport.read_str(r)
+    face = look if len(look) >= 30 else ''
     look = int(look) if look.isdecimal() and len(look) < 4 else 0
     level = r.u16() or 1
     aid = session.state.get('account_id')
@@ -131,7 +133,7 @@ def on_create(session, msg):
         return
     try:
         cid = _store(session).create_character(aid, name, race, cls, alliance, level=level,
-                                              sex=sex, look=look)
+                                              sex=sex, look=look, face=face)
     except eso_accounts.StoreError as e:
         w.u8(0)
         eso_transport.write_str(w, str(e))
@@ -218,7 +220,7 @@ def parse_character_list(payload):
         sex, look, world = r.u8(), r.u8(), r.u16()
         out.append({'id': cid, 'name': name, 'race': race, 'cls': cls,
                     'alliance': alliance, 'level': level, 'zone': zone, 'slot': slot,
-                    'sex': sex, 'look': look, 'world': world, 'gear': [r.u16() for _ in range(9)]})
+                    'sex': sex, 'look': look, 'world': world, 'gear': [r.u16() for _ in range(9)], 'face': eso_transport.read_str(r)})
     return out
 
 

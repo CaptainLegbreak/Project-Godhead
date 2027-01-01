@@ -62,6 +62,13 @@ def tree(e):
     k=[tree(c) for c in e if isinstance(c.tag,str) and not c.tag.startswith('On')]
     if k:d['k']=k
     return d
+def wording():
+    """What the English game really says: the texts beside the interface's code are only the programmers' first words, two files of the main
+    archive replace them ("Buttocks Size" -> "Posterior Dimensions"). The one for the menus before the game counts where the other is silent."""
+    import runpy,sys as _s;a=_s.argv;_s.argv=['x','0','x'];M=runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)),'export_map.py'));_s.argv=a;F=M['files']();T={}
+    for f in('/esoui/lang/en_pregame.lua','/esoui/lang/en_client.lua'):
+        for k,v in re.findall(r'SAS\((SI_[A-Z0-9_]+), "((?:[^"\\]|\\.)*)", *\d+\)',M['decode'](M['row'](F[f])).decode('utf8','replace')):T[k]=v.replace('\\n','\n').replace('\\"','"')
+    return T
 def main(out):
     k,r=index(GAME+'/game.mnf');N=names(k,r);I=dict(controls={},fonts={},strings={},text={},numbers={});n=art=0;bad=[]
     for d in('art','fonts','layout'):os.makedirs(f'{out}/{d}',exist_ok=True)
@@ -90,5 +97,5 @@ def main(out):
             for a,b in re.findall(r'(?:ZO_CreateStringId\(\s*"|\[?)(SI_[A-Z0-9_]+)(?:"\s*,|\]?\s*=)\s*"((?:[^"\\]|\\.)*)"',s):I['text'].setdefault(a,b.replace('\\n','\n').replace('\\"','"'))
             for b,a in re.findall(r'"((?:[^"\\\n]|\\.)*)",?\s*--\s*(SI_[A-Z0-9_]+)',s):I['text'].setdefault(a,b.replace('\\n','\n').replace('\\"','"'))
             for a,b in re.findall(r'^((?:ZO_)?[A-Z][A-Z0-9_]+) *= *(-?[0-9.]+) *$',s,re.M):I['numbers'].setdefault(a,float(b))
-    json.dump(I,open(out+'/index.json','w'));print(art,'images,',n,'layouts,',len(I['controls']),'controls,',len(I['fonts']),'fonts,',len(I['strings']),'constants,',len(I['text']),'texts,',len(I['numbers']),'sizes');print('unreadable',bad)
+    I['text'].update(wording());json.dump(I,open(out+'/index.json','w'));print(art,'images,',n,'layouts,',len(I['controls']),'controls,',len(I['fonts']),'fonts,',len(I['strings']),'constants,',len(I['text']),'texts,',len(I['numbers']),'sizes');print('unreadable',bad)
 if __name__=='__main__':main(sys.argv[1])

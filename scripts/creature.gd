@@ -15,6 +15,7 @@ var pose := {}; var acting := 0.0
 static var shared := {}  ## clips from extra.json, by name: how far each travels
 
 static func define(dir: String, key: String) -> Dictionary:
+	if key.begins_with("look:"): return Looks.define(dir, key)
 	if defs.has(key): return defs[key]
 	var t := FileAccess.get_file_as_string("%s/%s.json" % [dir, key]) if FileAccess.file_exists("%s/%s.json" % [dir, key]) else ""
 	if t.is_empty(): return {}
@@ -91,7 +92,7 @@ static func _clips(clips: Array, bones: Array, own: Array, blob: PackedByteArray
 
 ## Puts a converted body with its skeleton and clips under any node.
 static func rig(host: Node3D, df: Dictionary, sk: Skeleton3D, an: AnimationPlayer) -> void:
-	sk.name = "Skeleton3D"; host.add_child(sk)
+	sk.name = "Skeleton3D"; host.add_child(sk); sk.scale = Vector3.ONE * df.get("scale", df.d.get("scale", 1.0))
 	for b in df.d.bones:
 		var i := sk.add_bone(b.name); if b.parent >= 0: sk.set_bone_parent(i, int(b.parent))
 		var t := Transform3D(Basis(Quaternion(b.rot[0], b.rot[1], b.rot[2], b.rot[3]).normalized()), Vector3(b.pos[0], b.pos[1], b.pos[2])); sk.set_bone_rest(i, t); sk.set_bone_pose(i, t)

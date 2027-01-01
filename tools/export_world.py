@@ -48,7 +48,7 @@ def shade(v,u,fall):
     if 'DiffuseColor0' in q:C=np.ascontiguousarray(v['DiffuseColor0'][u]).view('u1').reshape(k,4)
     if 'TextureCoord1' in q:U2=np.nan_to_num(np.ascontiguousarray(v['TextureCoord1'][u]).view('<i2').reshape(k,-1)[:,:2].astype('<f4')/1024)
     return N.astype('<f4').tobytes()+T.astype('<f4').tobytes()+U2.tobytes()+C.tobytes()
-INSIDE={142:502,139:354}    # OUR choice, for want of ESO's: 142 lies wholly underground, and nothing found so far names the mood of a cave; Bleakrock's own weather is
+INSIDE={142:502,139:354,138:740}    # OUR choice, for want of ESO's: 142 lies wholly underground, and nothing found so far names the mood of a cave; Bleakrock's own weather is
 # only a stand-in without a sun, the kind that crypts have (Auridon and Grahtwood have one too), and where its real one hangs has not been found
 def skies(q):
     """The sky of a world. Its zone has a sheet (table 46, under the zone's own number) that names its weather (148): four kinds, each with a sky (135),
@@ -164,6 +164,7 @@ def main(q,out):
                     for mp in M.get('Maps') or []:
                         z=int((((mp or {}).get('Map') or {}).get('Texture') or {}).get('ExtendedData',{}).get('FileIndex',0)) if mp else 0
                         if z:X[mp['Usage']]=z
+                    if 'detail' in X and str(E.get('detail') or '').lower().endswith('_n.dds'):X.pop('detail');X.pop('diffuse2',0)  # finer relief, not a mask for a second picture; not drawn yet
                     t=X.pop('diffuse',0);tex.update(X.values())
                 o=len(blob);blob+=p.tobytes()+n.tobytes()+np.nan_to_num(UV[u]).tobytes()+inv.reshape(-1).astype('<u4').tobytes()
                 ex={k_:round(float(E.get(n_) or 0),4) for k_,n_ in(('gloss2','ZosGlossiness2'),('edge2','ZosFresnel2'),('glow2','ZosGlow2')) if E.get(n_)}

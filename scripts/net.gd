@@ -54,13 +54,13 @@ func roster(host: String, account: String):
 	var c := await _character_desk(host, account); var r := await _ask(c, 0x0115) if c else null
 	if not r: _desk = null; return null
 	var out := []
-	for i in r.get_u8(): out.append({"id": r.get_u64(), "name": _rs(r), "race": _rs(r), "cls": _rs(r), "alliance": _rs(r), "level": r.get_u16(), "zone": _rs(r), "slot": r.get_u8(), "sex": r.get_u8(), "look": r.get_u8(), "world": r.get_u16(), "gear": range(9).map(func(_i): return r.get_u16())})
+	for i in r.get_u8(): out.append({"id": r.get_u64(), "name": _rs(r), "race": _rs(r), "cls": _rs(r), "alliance": _rs(r), "level": r.get_u16(), "zone": _rs(r), "slot": r.get_u8(), "sex": r.get_u8(), "look": r.get_u8(), "world": r.get_u16(), "gear": range(9).map(func(_i): return r.get_u16()), "face": _rs(r)})
 	return out
 ## "" when it worked, otherwise why not.
 func create(host: String, account: String, q: Dictionary) -> String:
 	var c := await _character_desk(host, account); if not c: return "the server does not answer"
 	var n := _buf(); for s in [q.name, q.race, q.cls, q.alliance]: _s(n, s)
-	n.put_u8(q.sex); _s(n, str(q.look)); n.put_u16(1); var r := await _ask(c, 0x0117, n.data_array)
+	n.put_u8(q.sex); _s(n, q.face if q.get("face") else str(q.look)); n.put_u16(1); var r := await _ask(c, 0x0117, n.data_array)
 	return "the server does not answer" if not r else _rs(r) if r.get_u8() == 0 else ""
 func remove(host: String, account: String, id: int) -> bool:
 	var c := await _character_desk(host, account); if not c: return false
@@ -167,7 +167,7 @@ func _state(b: StreamPeerBuffer) -> void:
 	if life >= 0 and me.life != life: srv = at; want = me.pos; me.back = true
 	life = me.life; var list := []
 	for i in b.get_u16():
-		var id := b.get_u64(); var nm := _rs(b); var v := Vector3i(b.get_32(), b.get_32(), b.get_32()); list.append({"id": id, "name": nm, "pos": Vector3(v) / 10.0, "flags": b.get_u8(), "act": b.get_u8(), "race": b.get_u8(), "body": b.get_u8(), "looks": range(9).map(func(_i): return b.get_u16()), "spell": b.get_u32()})
+		var id := b.get_u64(); var nm := _rs(b); var v := Vector3i(b.get_32(), b.get_32(), b.get_32()); list.append({"id": id, "name": nm, "pos": Vector3(v) / 10.0, "flags": b.get_u8(), "act": b.get_u8(), "race": b.get_u8(), "body": b.get_u8(), "looks": range(9).map(func(_i): return b.get_u16()), "spell": b.get_u32(), "face": _rs(b)})
 	players.emit(list); var cs := []
 	for i in b.get_u16():
 		var id := b.get_u16(); var v := Vector3i(b.get_32(), b.get_32(), b.get_32()); var c := {"id": id, "pos": Vector3(v) / 10.0, "yaw": b.get_16() / 1000.0, "hp": b.get_u16(), "state": b.get_u8(), "seq": b.get_u8(), "move": b.get_u8()}

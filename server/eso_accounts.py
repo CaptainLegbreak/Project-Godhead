@@ -20,6 +20,7 @@ local and gitignored.
   python3 -I eso_accounts.py --self-test
   python3 -I eso_accounts.py --demo /tmp/eso.db     # create a demo account + character
 """
+import re
 import functools
 import os
 import sqlite3
@@ -91,8 +92,9 @@ class AccountStore:
         for column in ('sex', 'look', 'world'):     # saves made before these existed
             if column not in have:
                 self.db.execute(f'ALTER TABLE characters ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0')
-        if 'gear' not in have:
-            self.db.execute("ALTER TABLE characters ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
+        for column in ('gear', 'face'):
+            if column not in have:
+                self.db.execute(f"ALTER TABLE characters ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
         self.db.commit()
         self._lock = threading.RLock()
 
@@ -122,13 +124,16 @@ class AccountStore:
 
     # ── characters ───────────────────────────────────────────────────────────
     @_locked
-    def create_character(self, account_id, name, race, cls, alliance, level=1, zone=None, sex=0, look=0):
+    def create_character(self, account_id, name, race, cls, alliance, level=1, zone=None, sex=0, look=0, face=''):
+        """face: what was chosen in the character creator, as the client writes it (scripts/looks.gd); '' for one of the fixed looks."""
         name = (name or "").strip()
         if not name:
             raise StoreError("character name is empty")
         if len(name) > NAME_MAX:
             raise StoreError(f"character name is longer than {NAME_MAX} characters")
         if sex not in (0, 1) or not 0 <= look <= 15:
+            raise StoreError("unknown appearance")
+        if face and not re.fullmatch('[0-9a-f]{30,160}', face):
             raise StoreError("unknown appearance")
         if race not in RACES:
             raise StoreError(f"unknown race {race!r} (one of {', '.join(RACES)})")
@@ -145,9 +150,9 @@ class AccountStore:
             slot = self._next_slot(account_id)
             try:
                 cur = self.db.execute(
-                    "INSERT INTO characters(account_id,name,race,cls,alliance,level,zone,slot,created_at,sex,look)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    (account_id, name, race, cls, alliance, level, zone, slot, int(time.time()), sex, look))
+                    "INSERT INTO characters(account_id,name,race,cls,alliance,level,zone,slot,created_at,sex,look,face)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (account_id, name, race, cls, alliance, level, zone, slot, int(time.time()), sex, look, face))
                 self.db.commit()
             except sqlite3.IntegrityError as e:
                 raise StoreError(f"character name {name!r} is taken" if "name" in str(e) else str(e))

@@ -140,10 +140,11 @@ def on_state(session, msg):
     w.u16(me['law'][0]).u32(me['law'][1]).u16(me['law'][2]).u8(me['law'][3])
     w.buf += struct.pack('>iii', *me['pos'])
     w.u16(len(players))
-    for cid, name, pos, flags, blows, look, spell in players:
+    for cid, name, pos, flags, blows, look, spell, face in players:
         w.u64(cid)
         eso_transport.write_str(w, name)
         w.buf += struct.pack('>iiiBBBB9HI', *pos, flags, blows, *look, spell)
+        eso_transport.write_str(w, face)
     w.u16(len(creatures))
     for c in creatures:
         w.buf += struct.pack('>HiiihHBBB', *c[:-1])

@@ -11,21 +11,26 @@ static func ready(dir: String) -> bool:
 		if not FileAccess.file_exists(dir + "/wardrobe.json"): return false
 		book = JSON.parse_string(FileAccess.get_file_as_string(dir + "/wardrobe.json")); blob = FileAccess.get_file_as_bytes(dir + "/wardrobe.bin")
 	return true
-## looks: a model number for each of PLACES, 0 for none. Null when this body or the clothes are not converted.
-static func mesh(dir: String, key: String, df: Dictionary, looks: Array) -> ArrayMesh:
-	if not df.d.has("shape") or not ready(dir): return null
-	var id := "%s %s" % [key, looks]; if made.has(id): return made[id]
-	var sex: String = df.d.sex; var on := []
+## What these clothes need of a body: {on: garments, use: region -> which part of the body, pieces: models, hat}. looks: a model number for each of
+## PLACES, 0 for none.
+static func worn(sex: String, looks: Array) -> Dictionary:
+	var on := []; var use := {}; var pieces := []; var hat := false
 	for i in ORDER:
 		var g := str(int(looks[i])); if not book.garments.has(g): g = str(int(book.starter[STARTER[str(i)]])) if STARTER.has(str(i)) else ""
 		if book.garments.has(g): on.append(book.garments[g][sex])
-	var use := {}; var pieces := []; var hat := false
 	for r in book.parts[sex]: if book.parts[sex][r].has("0"): use[r] = 0
 	for g in on:
 		for r in g.use: use[r] = int(g.use[r])
 		for m in g.mesh: if m[1]: pieces.append(m[1])
 		hat = hat or g.hat
 	for r in use: var k = book.parts[sex][r].get(str(use[r])); if k: pieces.append(k)
+	return {"on": on, "use": use, "pieces": pieces, "hat": hat}
+## Null when this body or the clothes are not converted.
+static func mesh(dir: String, key: String, df: Dictionary, looks: Array) -> ArrayMesh:
+	if df.has("look"): return Looks.dressed(df, looks)
+	if not df.d.has("shape") or not ready(dir): return null
+	var id := "%s %s" % [key, looks]; if made.has(id): return made[id]
+	var w := worn(df.d.sex, looks); var on: Array = w.on; var use: Dictionary = w.use; var pieces: Array = w.pieces; var hat: bool = w.hat
 	var m := GameWorld.skin_of(_paint(dir, key, df.d, on, use)); var me := ArrayMesh.new(); var ivory := GameWorld.skin_of(_plain(Color8(214, 200, 168))); var bones := _bones(df.d.shape); var own := FileAccess.get_file_as_bytes("%s/%s.bin" % [dir, key])
 	for s in df.d.surfaces:
 		var n: String = s.mesh.get_slice(":", 0); if n in SWAPS or n.begins_with("extra") and hat: continue
@@ -51,9 +56,11 @@ static func _fit(o: int, n: int, c: int, bones: Array) -> Array:
 	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = nn; return a
 static func _plain(c: Color) -> Image: var im := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8); im.fill(c); return im
 static func _paint(dir: String, key: String, d: Dictionary, on: Array, use: Dictionary) -> Image:
-	var im := Image.load_from_file("%s/tex/%s.skin.png" % [dir, key]); im.convert(Image.FORMAT_RGBA8); var hem := int(book.hem)
+	var im := Image.load_from_file("%s/tex/%s.skin.png" % [dir, key]); im.convert(Image.FORMAT_RGBA8)
 	for g in on: for l in g.layers:
 		var p := Image.load_from_file("%s/tex/%s" % [dir, l[1]]); p.convert(Image.FORMAT_RGBA8); var at := Vector2i(int(l[2]), int(l[3])); im.blend_rect(p, Rect2i(Vector2i.ZERO, p.get_size()), at)
-		if int(l[0]) == 16 and use.get("16", 0) > 0:  # a ragged hem: nothing below it, not skin
-			for y in range(hem, p.get_height()): for x in p.get_width(): if p.get_pixel(x, y).a < 0.5: im.set_pixel(at.x + x, at.y + y, Color(0, 0, 0, 0))
+		if int(l[0]) == 16 and use.get("16", 0) > 0: hem(im, p, at)
 	im.generate_mipmaps(); return im
+## A ragged hem: nothing below it, not skin.
+static func hem(im: Image, p: Image, at: Vector2i) -> void:
+	for y in range(int(book.hem), p.get_height()): for x in p.get_width(): if p.get_pixel(x, y).a < 0.5: im.set_pixel(at.x + x, at.y + y, Color(0, 0, 0, 0))

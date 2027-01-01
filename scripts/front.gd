@@ -2,44 +2,56 @@ class_name Front extends Node3D
 ## Before the game: title screen, character selection and creation, in ESO's own layouts (see eso_ui.gd).
 ## Races, classes, texts and bodies come from tools/export_front.py; the characters live on the local Godhead server.
 signal chosen(c: Dictionary)
-const MOST := 20; const LETTERS := "^[A-Za-zÀ-ÖØ-öø-ÿ]+([ '-][A-Za-zÀ-ÖØ-öø-ÿ]+)*$"
+const MOST := 20
 static var onward := {}  ## on the way to another world: what the character screen had decided, with that world
 static var again := false  ## logged out: straight to the characters
 var net: Net; var host := ""; var account := ""; var cache := ""; var data := {}; var root := EsoUi.Root.new(); var cl := CanvasLayer.new(); var page := ""; var pages := {}
 var people = null; var pick := -1; var draft := {}; var rows: Array = []; var body: Node3D; var shown := ""; var cam := Camera3D.new(); var turn := 0.0; var zoom := 0.0; var near := 0.0; var spin := 0.0; var drag := false
-var edit: LineEdit; var tabs := {}; var groups := {}; var busy := false; var ask: Control; var note: EsoUi.El; var sky := {}; var backdrop: MeshInstance3D; var tries := 0; var wheel := 0.0
+var chooser := Chooser.new(); var faces := {}; var fresh := false; var edit: LineEdit; var tabs := {}; var groups := {}; var busy := false; var ask: Control; var note: EsoUi.El; var sky := {}; var backdrop: MeshInstance3D; var tries := 0; var wheel := 0.0
 ## The converted body for a character, or the plain player where there is none.
-static func body_of(people_dir: String, race: String, sex: int, look: int) -> String:
+static func body_of(people_dir: String, race: String, sex: int, look: int, face := "") -> String:
+	if Looks.ready(people_dir) and Looks.book.races.has(Looks.kin(race, sex)): return Looks.name_of(race, sex, look, face)
 	var k := "pc_%s_%s_%d" % [race.to_lower(), "f" if sex else "m", look]; return k if FileAccess.file_exists("%s/%s.json" % [people_dir, k]) else "player"
 func setup(n: Net, h: String, a: String, dir: String) -> void:
 	net = n; host = h; account = a; cache = dir; data = JSON.parse_string(FileAccess.get_file_as_string(cache + "/ui/front.json"))
 	add_child(cl); cl.add_child(root); root.size = Vector2(1920, 1080); _stage(); _title(); _select(); _create(); _note(); Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; go("select" if again else "title")
 # -- the room behind ------------------------------------------------------------------
+## ESO keeps its characters in a world of their own, "Pregame": here the field with Ayleid ruins that it shows since June 2025 (tools/export_stage.py).
+## Where the figure stands and which way the camera looks are measured by eye on players' pictures. Without that place: a picture of the zone.
+const STAND := Vector3(154.6, 0, 488.6); const TURN := 14.0  ## degrees from north
+var room: GameWorld; var heaven: EsoSky; var lamps: Lamps; var spot := Transform3D.IDENTITY
 func _stage() -> void:
+	cam.fov = 32; add_child(cam); cam.make_current(); var d := cache + "/stage"
+	if FileAccess.file_exists(d + "/world.json"):
+		room = GameWorld.new(); add_child(room); room.load_world(d); var burn := Fires.new(); add_child(burn); burn.setup(d, room.info.models); heaven = EsoSky.new(); add_child(heaven); heaven.setup(d, room.info, "12"); lamps = Lamps.new(); add_child(lamps); lamps.setup(d)
+		spot = Transform3D(Basis(Vector3.UP, deg_to_rad(-TURN)), Vector3(STAND.x, room.height_at(STAND.x, STAND.z), STAND.z)); return
 	var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color("07080a"); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("8792a8"); e.ambient_light_energy = 0.55; e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new(); we.environment = e; add_child(we); EsoSky.globals()
 	for q in [["eso_stage", 1.0], ["eso_sky", Vector3(0.6, 0.72, 0.95)], ["eso_ground", Vector3(0.45, 0.42, 0.4)], ["eso_around", EsoSky.plain_cube], ["eso_body", Vector4.ZERO]]: RenderingServer.global_shader_parameter_set(q[0], q[1])
 	for q in [[Vector3(-28, 32, 0), "ffe6c4", 1.25], [Vector3(-12, -140, 0), "7fa6d8", 0.8]]: var l := DirectionalLight3D.new(); l.rotation_degrees = q[0]; l.light_color = Color(q[1]); l.light_energy = q[2]; l.shadow_enabled = q[2] > 1; add_child(l)
-	var f := MeshInstance3D.new(); var d := CylinderMesh.new(); d.top_radius = 0.75; d.bottom_radius = 0.8; d.height = 0.12; f.mesh = d; f.position.y = -0.06; var m := StandardMaterial3D.new(); m.albedo_color = Color("121214"); m.roughness = 0.75; f.material_override = m; add_child(f)
+	var f := MeshInstance3D.new(); var cy := CylinderMesh.new(); cy.top_radius = 0.75; cy.bottom_radius = 0.8; cy.height = 0.12; f.mesh = cy; f.position.y = -0.06; var m := StandardMaterial3D.new(); m.albedo_color = Color("121214"); m.roughness = 0.75; f.material_override = m; add_child(f)
 	backdrop = MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(26, 16.3); backdrop.mesh = qm; backdrop.position = Vector3(0, 2.4, -11); var b := StandardMaterial3D.new(); b.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; b.albedo_color = Color(0.42, 0.42, 0.46); backdrop.material_override = b; add_child(backdrop)
-	cam.fov = 32; add_child(cam); cam.make_current()
 func _scene(world: String) -> void:
+	if not backdrop: return
 	var z: Dictionary = data.zones.get(world, data.zones.get("139", {})); if z.get("screen"): backdrop.material_override.albedo_texture = EsoUi.picture(z.screen)
-## gear: what is worn, main hand, off hand, then Tailor.PLACES.
-func _show(race: String, sex: int, look: int, gear := [0, 0, 0, 0, 0, 0, 0, 0, 0]) -> void:
-	var k := body_of(cache + "/people", race, sex, look); if k + str(gear) == shown: return
+## gear: what is worn, main hand, off hand, then Tailor.PLACES. face: what was chosen in creation, as text.
+func _show(race: String, sex: int, look: int, gear := [0, 0, 0, 0, 0, 0, 0, 0, 0], face := "") -> void:
+	var k := body_of(cache + "/people", race, sex, look, face); if k + str(gear) == shown: return
+	var df := Creature.define(cache + "/people", k); var when := 0.0
+	if body: for c in body.get_children(): if c is AnimationPlayer and c.current_animation == "Idle": when = c.current_animation_position
 	shown = k + str(gear); if body: body.queue_free()
-	body = Node3D.new(); add_child(body); var df := Creature.define(cache + "/people", k); if df.is_empty(): return
-	var an := AnimationPlayer.new(); var sk := Skeleton3D.new(); Creature.rig(body, df, sk, an); an.play("Idle"); Tailor.put_on(sk, {"df": df, "dir": cache + "/people", "who": k}, gear.slice(2)); Arms.of_player(body, sk, df, cache + "/people", gear.slice(0, 2))
+	body = Node3D.new(); add_child(body); body.position = spot.origin; if df.is_empty(): return
+	var an := AnimationPlayer.new(); var sk := Skeleton3D.new(); Creature.rig(body, df, sk, an); an.play("Idle"); an.seek(when, true); Tailor.put_on(sk, {"df": df, "dir": cache + "/people", "who": k}, gear.slice(2)); Arms.of_player(body, sk, df, cache + "/people", gear.slice(0, 2))
 	var hi := 1.8; for s in df.d.get("surfaces", []): if "Head" in s.mesh: hi = s.hi[1]
-	body.set_meta("tall", hi)
+	body.set_meta("tall", df.get("crown", hi))
 # -- small helpers --------------------------------------------------------------------
 func _hide(e: EsoUi.El, list: Array) -> void: for n in list: if e.child(n): e.child(n).visible = false
 func go(to: String) -> void:
 	page = to
 	for p in pages: for e in pages[p]: e.show_if(p == to)
 	near = 0.0; turn = 0.0; edit.visible = to == "create"; if body: body.visible = to != "title"
-	backdrop.visible = to != "title"; note.words = ""
+	if backdrop: backdrop.visible = to != "title"
+	note.words = ""; chooser.visible = false
 	if to == "select": _refresh()
 	if to == "create": edit.text = ""; _roll(true); _tab("Race"); edit.grab_focus()
 func _note() -> void: note = EsoUi.add(root, root, "Note", "Label", {"font": "ZoFontWinH3", "color": "ff8060", "horizontalAlignment": "CENTER", "tier": "HIGH"}, 900, 0, [{"point": "BOTTOM", "offsetX": -50, "offsetY": -110}])
@@ -52,7 +64,7 @@ func _title() -> void:
 	var lo := EsoUi.make(root, "ZO_LoginBase_Keyboard", "Login"); lo.child("BGMunge").visible = false
 	var play := EsoUi.make(root, "ZO_LoginMenuButton", "TitlePlay"); play.words = EsoUi.text("SI_LOGIN_CHARACTER"); play.place_at([{"point": "BOTTOM", "offsetY": -210}]); play.clicked.connect(func(): go("select"))
 	var quit := EsoUi.make(root, "ZO_LoginMenuButton", "TitleQuit"); quit.words = EsoUi.text("SI_GAME_MENU_QUIT"); quit.place_at([{"point": "TOP", "relativeTo": "TitlePlay", "relativePoint": "BOTTOM", "offsetY": 6}]); quit.clicked.connect(func(): get_tree().quit())
-	var by := EsoUi.label(root, "TitleNote", "ZoFontGameShadow", "8a8870", 900, "CENTER", [{"point": "BOTTOM", "offsetY": -24}], "Project Amaranth. Runs on this computer only, with the interface and art from your own installation.")
+	var by := EsoUi.label(root, "TitleNote", "ZoFontGameShadow", "c5c29e", 1200, "CENTER", [{"point": "BOTTOM", "offsetY": -24}], "Project Amaranth. Runs on this computer only, with the interface and art from your own installation.")
 	pages.title = [bg, lo, play, quit, by]
 # -- character selection --------------------------------------------------------------
 func _select() -> void:
@@ -62,7 +74,11 @@ func _select() -> void:
 	s.child("ScrollList").clip_contents = true; s.child("CharacterSlots").place_at([{"point": "TOP", "offsetY": 31}]); s.child("Delete").words = "Delete"
 	_viewport(s.child("CharacterViewport")); s.child("ScrollList").mouse_filter = Control.MOUSE_FILTER_STOP; s.child("ScrollList").gui_input.connect(_scroll)
 	s.child("Login").clicked.connect(_enter); s.child("Create").clicked.connect(func(): if people != null and people.size() < MOST: go("create")); s.child("Delete").clicked.connect(_sure)
-	pages.select = [bg, s, _back("SelectBack", "title")]
+	var menu := []  # as in ZO_GameMenu_CharacterSelect; "Add-Ons" and "Play Cinematic" have nothing behind them here
+	for q in [["SI_GAME_MENU_CHARACTERS", "", func(): pass], ["SI_GAME_MENU_BACK", "title", func(): go("title")], ["SI_GAME_MENU_QUIT", "quit", func(): get_tree().quit()]]:
+		var e := EsoUi.label(root, "SelectMenu%d" % menu.size(), "ZoFontHeader4", "ffffff" if q[1] == "" else "c5c29e", 0, "LEFT", [{"point": "TOPLEFT", "offsetX": 35, "offsetY": 360 + 38 * menu.size()}], EsoUi.text(q[0]).to_upper()); menu.append(e)
+		if q[1]: EsoUi.click(e, q[2]); e.mouse_entered.connect(func(): e.tint = Color.WHITE); e.mouse_exited.connect(func(): e.tint = Color("c5c29e"))
+	pages.select = [bg, s] + menu
 ## Esc, in its key frame, bottom left.
 func _back(n: String, to: String) -> EsoUi.El:
 	var b := EsoUi.label(root, n, "ZoFontKeybindStripDescription", "INTERFACE_COLOR_TYPE_TEXT_COLORS:INTERFACE_TEXT_COLOR_NORMAL", 0, "LEFT", [{"point": "BOTTOMLEFT", "offsetX": 92, "offsetY": -20}], EsoUi.text("SI_DIALOG_BACK"))
@@ -100,7 +116,7 @@ func choose(i: int) -> void:
 	for k in rows.size(): rows[k].get_meta("glow").visible = k == i
 	if i < 0: return
 	var c: Dictionary = people[i]; s.child("SelectedName").words = c.name; s.child("SelectedRace").words = _race(c.race).name; s.child("SelectedClassLevel").words = EsoUi.text("SI_CHARACTER_SELECT_LEVEL_CLASS", [c.level, c.cls]); s.child("SelectedLocation").words = _place(c)
-	_show(c.race, c.sex, c.look, c.gear); _scene(str(int(c.world)) if c.world else "139"); turn = 0.0
+	_show(c.race, c.sex, c.look, c.gear, c.get("face", "")); _scene(str(int(c.world)) if c.world else "139"); turn = 0.0
 func _race(k: String) -> Dictionary:
 	for r in data.races: if r.key == k: return r
 	return {"name": k, "text": "", "home": 0}
@@ -111,10 +127,10 @@ func _sure() -> void:
 	var c: Dictionary = people[pick]; ask = Control.new(); ask.set_anchors_preset(Control.PRESET_FULL_RECT); ask.mouse_filter = Control.MOUSE_FILTER_STOP; ask.z_index = 3000; ask.z_as_relative = false; root.add_child(ask); ask.size = root.size
 	var sh := ColorRect.new(); sh.color = Color(0, 0, 0, 0.55); sh.size = root.size; sh.mouse_filter = Control.MOUSE_FILTER_IGNORE; ask.add_child(sh)
 	var box := EsoUi.add(root, root, "Ask", "Control", {}, 480, 250, [{"point": "CENTER"}]); EsoUi.make(root, "ZO_DefaultBackdrop", "AskBG", box)
-	EsoUi.label(box, "AskTitle", "ZoFontHeader3", "ffffff", 480, "CENTER", [{"point": "TOP", "offsetY": 8}], "DELETE CHARACTER"); EsoUi.label(box, "AskText", "ZoFontGame", "c5c29e", 440, "LEFT", [{"point": "TOP", "offsetY": 52}], "%s will be gone for good, with everything carried and learned. Type DELETE to go ahead." % c.name)
+	EsoUi.label(box, "AskTitle", "ZoFontHeader3", "ffffff", 480, "CENTER", [{"point": "TOP", "offsetY": 8}], EsoUi.text("SI_PROMPT_TITLE_DELETE_SELECTED_CHARACTER")); EsoUi.label(box, "AskText", "ZoFontGame", "c5c29e", 440, "LEFT", [{"point": "TOP", "offsetY": 52}], c.name + "\n\n" + EsoUi.text("SI_CONFIRM_DELETE_CHARACTER_DIALOG_GAMEPAD_TEXT").replace("|cFFFFFF<<1>>|r", EsoUi.text("SI_DELETE_CHARACTER_CONFIRMATION_TEXT")))
 	for e in [box, root.find("AskBG"), root.find("AskTitle"), root.find("AskText")]: e.z_index = 3100
 	var ed := _line("DELETE", 6); ask.add_child(ed); ed.position = root.size / 2 + Vector2(-210, 6); ed.size = Vector2(420, 34); ed.z_index = 3110; ed.z_as_relative = false; ed.grab_focus()
-	var yes := EsoUi.make(root, "ZO_DefaultButton", "AskYes", box); yes.words = "Delete"; yes.place_at([{"point": "BOTTOMLEFT", "offsetX": 60, "offsetY": -14}]); var no := EsoUi.make(root, "ZO_DefaultButton", "AskNo", box); no.words = EsoUi.text("SI_DIALOG_CANCEL"); no.place_at([{"point": "BOTTOMRIGHT", "offsetX": -60, "offsetY": -14}])
+	var yes := EsoUi.make(root, "ZO_DefaultButton", "AskYes", box); yes.words = EsoUi.text("SI_DELETE_CHARACTER_CONFIRMATION_BUTTON"); yes.place_at([{"point": "BOTTOMLEFT", "offsetX": 60, "offsetY": -14}]); var no := EsoUi.make(root, "ZO_DefaultButton", "AskNo", box); no.words = EsoUi.text("SI_DIALOG_CANCEL"); no.place_at([{"point": "BOTTOMRIGHT", "offsetX": -60, "offsetY": -14}])
 	for e in [yes, no]: e.z_index = 3100
 	yes.off = true; ed.text_changed.connect(func(t): yes.off = t.to_upper() != "DELETE"; yes.queue_redraw()); no.clicked.connect(_unask)
 	yes.clicked.connect(func(): _unask(); var ok: bool = await net.remove(host, account, c.id); _say("" if ok else "The character could not be deleted"); _refresh())
@@ -125,11 +141,11 @@ func _line(hint: String, most: int) -> LineEdit:
 	return e
 # -- creation -------------------------------------------------------------------------
 func _create() -> void:
-	var s := EsoUi.make(root, "ZO_CharacterCreate"); s.modulate.a = 1; _hide(s, ["Template", "NameInstructions", "SaveButton", "ClassSelectionSpacer"]); _viewport(s.child("CharacterViewport")); var bu := s.child("Buckets")
+	var s := EsoUi.make(root, "ZO_CharacterCreate"); s.modulate.a = 1; _hide(s, ["Template", "NameInstructions", "SaveButton", "ClassSelectionSpacer"]); s.child("RightBg").place_at([{"point": "TOPRIGHT", "relativeTo": "GuiRoot", "offsetX": 195}, {"point": "BOTTOMRIGHT", "relativeTo": "GuiRoot", "offsetX": 195, "offsetY": 120}]); _viewport(s.child("CharacterViewport")); var bu := s.child("Buckets")
 	edit = _line(EsoUi.text("SI_CREATE_CHARACTER_TITLE_NAME"), 25); root.add_child(edit); edit.z_index = 1500; edit.z_as_relative = false; s.child("CharacterNameInstructions").visible = false; s.child("Character").visible = false; edit.text_submitted.connect(func(_t): _make())
 	var last := ""
-	for t in [["Race", "race"], ["Class", "class"], ["Face", "face"]]:
-		var b := EsoUi.make(root, "ZO_CharacterCreateCategoryTab_Keyboard", "Tab" + t[0], bu); b.d = b.d.duplicate(); b.d.p = b.d.p.duplicate(); b.d.p.Textures = _three("EsoUI/Art/CharacterCreate/CharacterCreate_%sIcon_%%s.dds" % t[1]); b.place_at([{"point": "TOPLEFT", "relativeTo": last, "relativePoint": "TOPRIGHT", "offsetX": 40}] if last else [{"point": "TOPLEFT", "offsetX": 69, "offsetY": 12}]); b.clicked.connect(_tab.bind(t[0])); last = b.name; tabs[t[0]] = b
+	for t in [["Race", "race"], ["Class", "class"], ["Body", "body"], ["Face", "face"]]:
+		var b := EsoUi.make(root, "ZO_CharacterCreateCategoryTab_Keyboard", "Tab" + t[0], bu); b.d = b.d.duplicate(); b.d.p = b.d.p.duplicate(); b.d.p.Textures = _three("EsoUI/Art/CharacterCreate/CharacterCreate_%sIcon_%%s.dds" % t[1]); b.place_at([{"point": "TOPLEFT", "relativeTo": last, "relativePoint": "TOPRIGHT", "offsetX": 24}] if last else [{"point": "TOPLEFT", "offsetX": 41, "offsetY": 12}]); b.clicked.connect(_tab.bind(t[0])); last = b.name; tabs[t[0]] = b
 	var gs := s.child("GenderSelection"); gs.place_at([{"point": "TOP", "relativeTo": String(bu.name), "offsetY": 143}]); s.child("Race").place_at([{"point": "TOP", "relativeTo": String(gs.name), "relativePoint": "BOTTOM", "offsetY": 14}])
 	groups = {"sex": [], "alliance": [], "race": [], "cls": []}
 	for i in 2: var g := gs.child(["Male", "Female"][i]); g.child("Label").words = EsoUi.text(["SI_GENDER2", "SI_GENDER1"][i]); _choice("sex", g.child("Button"), i, {})
@@ -142,6 +158,7 @@ func _create() -> void:
 	for i in data.classes.size():
 		var b := EsoUi.make(root, "ClassSelectorButton", "ClassPick%d" % i, ar); b.place_at([{"point": "TOPLEFT", "offsetX": 28 + (i % 3) * 120, "offsetY": (i / 3) * 80}] if i < 6 else [{"point": "TOPLEFT", "offsetX": 148, "offsetY": 160}]); _choice("cls", b, data.classes[i].key, data.classes[i])
 	s.child("ClassSelectionName").d.a.horizontalAlignment = "CENTER"
+	chooser.z_index = 1500; chooser.z_as_relative = false; root.add_child(chooser); chooser.changed.connect(func(): fresh = true)
 	var fa := EsoUi.add(root, s, "FaceArea", "Control", {}, 360, 120, [{"point": "TOP", "relativeTo": String(bu.name), "offsetY": 158}]); EsoUi.label(fa, "FaceName", "ZoFontWindowTitle", "c5c29e", 360, "CENTER", [{"point": "TOP"}], "Appearance")
 	EsoUi.label(fa, "FaceText", "ZoFontGameShadow", "c5c29e", 340, "LEFT", [{"point": "TOP", "offsetY": 100}], "Each look has its own hair, face, build, skin tone and, for some men, a beard. They are put together from the game's own parts for the race you chose."); EsoUi.label(fa, "FaceNumber", "ZoFontWinH2", "ffffff", 200, "CENTER", [{"point": "TOP", "offsetY": 50}])
 	for i in 2: var b := EsoUi.add(root, fa, "Face" + ["Less", "More"][i], "Button", {}, 32, 32, [{"point": "TOP", "offsetX": [-110, 110][i], "offsetY": 47}]); b.d.p.Textures = {"normal": "EsoUI/Art/Buttons/%sArrow_up.dds" % ["left", "right"][i], "pressed": "EsoUI/Art/Buttons/%sArrow_down.dds" % ["left", "right"][i], "mouseOver": "EsoUI/Art/Buttons/%sArrow_over.dds" % ["left", "right"][i]}; b.clicked.connect(func(): draft.look = posmod(draft.look + (1 if i else -1), _looks()); _draft())
@@ -151,24 +168,39 @@ func _create() -> void:
 static func _three(p: String) -> Dictionary: return {"normal": p % "up", "pressed": p % "down", "mouseOver": p % "over"}
 func _choice(what: String, b: EsoUi.El, key, info: Dictionary) -> void:
 	b.visible = true; if info: b.d = b.d.duplicate(); b.d.p = b.d.p.duplicate(); b.d.p.Textures = {"normal": info.icons[0], "pressed": info.icons[1], "mouseOver": info.icons[2]}
-	groups[what].append([b, key]); b.clicked.connect(func(): draft[what] = key; draft.look = mini(draft.look, _looks() - 1); _draft())
+	groups[what].append([b, key]); b.clicked.connect(func(): draft[what] = key; draft.look = mini(draft.look, maxi(0, _looks() - 1)); _draft())
 func _looks() -> int: return maxi(1, int(data.looks.get("%s_%s" % [draft.race.to_lower(), "f" if draft.sex else "m"], 1)))
 func _roll(all: bool) -> void:
 	if all or draft.is_empty(): var r: Dictionary = data.races.pick_random(); draft = {"sex": randi() % 2, "race": r.key, "alliance": data.alliances[int(r.home) - 1 if r.home else randi() % 3].key, "cls": data.classes.pick_random().key, "look": 0}
+	if _free():
+		if all: faces.clear()
+		var who := Looks.kin(draft.race, draft.sex); faces[who] = Looks.again(who, faces[who], chooser.locks) if faces.has(who) else Looks.random(who); _draft(); return
 	var was: int = draft.look; draft.look = randi() % _looks(); if not all and draft.look == was: draft.look = (was + 1) % _looks()
 	_draft()
+## Can everything be chosen, or only one of four looks?
+func _free() -> bool: return Looks.ready(cache + "/people")
 func _draft() -> void:
 	var s := root.find("ZO_CharacterCreate"); for g in groups: for q in groups[g]: q[0].held = typeof(q[1]) == typeof(draft[g]) and q[1] == draft[g]
 	var r := _race(draft.race); s.child("RaceName").words = r.name; s.child("RaceDescription").words = r.text; s.child("RaceAlliance").words = draft.alliance; root.find("FaceNumber").words = "%d / %d" % [draft.look + 1, _looks()]
 	for c in data.classes: if c.key == draft.cls: s.child("ClassSelectionName").words = c.name; s.child("ClassSelectionDescription").words = c.text
 	for a in data.alliances: if a.key == draft.alliance: s.child("RaceAllianceBG").pic = EsoUi.picture(a.back[0]); s.child("RaceAllianceBGBottom").pic = EsoUi.picture(a.back[1]); s.child("RaceAllianceBG").queue_redraw(); s.child("RaceAllianceBGBottom").queue_redraw()
-	root.dirty = true; _show(draft.race, draft.sex, draft.look); body.visible = page == "create"; _scene("139")
+	if _free():
+		var who := Looks.kin(draft.race, draft.sex); if not faces.has(who): faces[who] = Looks.random(who)
+		draft.face = Looks.pack(faces[who]); if tab in ["Body", "Face"]: chooser.show_page(tab, who, faces[who])
+	root.dirty = true; _show(draft.race, draft.sex, draft.look, [0, 0, 0, 0, 0, 0, 0, 0, 0], draft.get("face", "")); body.visible = page == "create"; _scene("139")
+var tab := "Race"
 func _tab(t: String) -> void:
+	tab = t; chooser.visible = _free() and t in ["Body", "Face"]; if chooser.visible: _draft()
 	for k in tabs: tabs[k].held = k == t
-	var s := root.find("ZO_CharacterCreate"); s.child("GenderSelection").show_if(t == "Race"); s.child("Race").show_if(t == "Race"); s.child("ClassSelection").show_if(t == "Class"); root.find("FaceArea").show_if(t == "Face"); near = 1.0 if t == "Face" else 0.0
+	var s := root.find("ZO_CharacterCreate"); s.child("GenderSelection").show_if(t == "Race"); s.child("Race").show_if(t == "Race"); s.child("ClassSelection").show_if(t == "Class"); root.find("FaceArea").show_if(t in ["Body", "Face"] and not _free()); near = 1.0 if t == "Face" else 0.0
+## Which of ESO's rules for names one breaks (the number of its message SI_NAMINGERROR), 0 for none.
+static func misnamed(n: String) -> int:
+	for q in [["^.{0,2}$", 3], ["^.{26}", 4], ["\\d", 12], ["[^\\p{L} '-]", 13], ["[ '-]{2}", 5], ["[^\\p{L}]$", 6], ["(?i)(\\p{L})\\1\\1", 7], ["([ '-].*){5}", 8], ["^[ '-]", 9], ["^(\\P{L}*\\p{L}){0,2}\\P{L}*$", 14]]:
+		if RegEx.create_from_string(q[0]).search(n): return q[1]
+	return 0
 func _make() -> void:
 	if busy: return
-	var n := edit.text.strip_edges(); if n.length() < 3 or not RegEx.create_from_string(LETTERS).search(n): _say("A name needs at least three letters. Spaces, hyphens and apostrophes may stand between letters."); return
+	var n := edit.text.strip_edges(); var bad := misnamed(n); if bad: _say(EsoUi.text("SI_NAMINGERROR%d" % bad)); return
 	busy = true; draft.name = n; var why: String = await net.create(host, account, draft); busy = false
 	if why: _say(why); return
 	var got = await net.roster(host, account); if got == null: _say("The server does not answer"); return
@@ -190,9 +222,11 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		elif page == "select": _enter()
 	elif page == "select" and e.pressed and people and e.keycode in [KEY_UP, KEY_DOWN]: choose(clampi(pick + (1 if e.keycode == KEY_DOWN else -1), 0, people.size() - 1))
 func _process(dt: float) -> void:
-	turn += spin * dt; zoom = lerpf(zoom, near, minf(1, dt * 7)); if body: body.rotation.y = turn
-	var tall: float = body.get_meta("tall", 1.8) if body else 1.8; var far := lerpf(4.6, 1.35, zoom); var y := lerpf(tall * 0.52, tall - 0.12, zoom); cam.position = Vector3(0, y, far); cam.look_at(Vector3(0, y, 0))
-	cam.h_offset = far * tan(deg_to_rad(16)) * 2 / 1080 * 51  # ESO's figure stands a little left of the middle
+	turn += spin * dt; zoom = lerpf(zoom, near, minf(1, dt * 7)); if body: body.rotation.y = spot.basis.get_euler().y + turn
+	if fresh: fresh = false; _draft()
+	if lamps: lamps.follow(spot.origin, heaven.hours, dt, heaven.toward)
+	var tall: float = body.get_meta("tall", 1.8) if body else 1.8; var far := lerpf(4.6, 1.35, zoom); var y := lerpf(tall * 0.52, tall - 0.12, zoom); cam.position = spot * Vector3(0, y, far); cam.look_at(spot * Vector3(0, y, 0))
+	cam.h_offset = far * tan(deg_to_rad(16)) * 2 / 1080 * (51 + 215)  # the figure stands over the Play button, 215 left of the middle between the menus, in all pictures of the game
 	if page == "title":
 		var k := maxf(root.size.x / 1920, root.size.y / 1080)
 		for n in sky:
@@ -200,6 +234,7 @@ func _process(dt: float) -> void:
 			if q.size == 384: q.angle += -0.5 * dt; var a := deg_to_rad(q.angle); e.place_at([{"point": "CENTER", "offsetX": cos(a) * 735 * k, "offsetY": sin(a) * 735 * k}])
 			else: e.rotation += deg_to_rad(q.speed) * dt
 	if edit.visible: var b := root.find("ZO_CharacterCreateBuckets").rect(); edit.position = b.position + Vector2(20, 88); edit.size = Vector2(370, 36)
+	if chooser.visible: var b := root.find("ZO_CharacterCreateBuckets").rect(); chooser.position = b.position + Vector2(0, 142); chooser.size = Vector2(b.size.x, b.size.y - 142 - 64)
 # -- loading screen -------------------------------------------------------------------
 ## Covers the screen with the zone's own picture until it is freed.
 static func loading(up: Node, zone: Dictionary) -> CanvasLayer:

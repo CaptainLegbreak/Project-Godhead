@@ -59,27 +59,48 @@ def reshape_rig(B,D):
 def soft(v):
     """rolls bright values off instead of cutting them at white, so light cloth and steel keep their detail"""
     k=112.;w=74.;return np.where(v<k,v,k+w*(1-np.exp(-(np.maximum(v,k)-k)/w)))
+def light(c):
+    """ESO's colours are linear light: as gamma values they multiply skin and hair (hair a quarter brighter, our pick). Cloth and leather
+    came out paler than they are that way, so there twice the colour multiplies the grey"""
+    c=np.array(c,float);return np.where(c<=.0031308,12.92*c,1.055*np.maximum(c,1e-9)**(1/2.4)-.055)
 def dye(im,mask,c,all_over=False):
-    """a grey texture coloured by up to three dyes, placed by the red, green and blue of its mask"""
+    """a grey texture coloured by up to three dyes, placed by the red, green and blue of its mask; all_over: hair"""
     a=np.array(im).astype('f4');m=np.array(mask.convert('RGB').resize(im.size)).astype('f4')/255
     if all_over:g=np.ptp(a[...,:3],2)<30;m[...,0]=np.where(g,np.maximum(m[...,0],1-m[...,1:].sum(2)).clip(0,1),m[...,0])  # grey tips of strands lie just outside the mask; coloured beads stay
     o=a[...,:3].copy()
     for i in range(3):
-        if c[i]:o=o*(1-m[...,i:i+1])+soft(a[...,:3]*np.array(c[i])*2)*m[...,i:i+1]
+        if c[i]:o=o*(1-m[...,i:i+1])+(np.minimum(a[...,:3]*light(c[i])*1.25,255) if all_over else soft(a[...,:3]*np.array(c[i])*2))*m[...,i:i+1]
     a[...,:3]=o;return Image.fromarray(a.astype('u1'))
-def skin_tone(im,c,race):
-    """flesh tones multiply the painted skin; for races that are not flesh coloured the tone becomes the average colour (our reading)"""
-    if not c or min(c)>.99:return im
-    if race not in('Orc','Dunmer','Khajiit','Argonian'):
-        a=np.array(im).astype('f4');a[...,:3]=np.clip(a[...,:3]*np.array(c)*1.25,0,255);return Image.fromarray(a.astype('u1'))
-    a=np.array(im).astype('f4');w=a[...,3]>128;mean=a[...,:3][w].mean(0) if w.any() else np.array([160.]*3);t_=np.array(c)*255*.84  # as light as the multiplied skin of the other races comes out
-    if race=='Dunmer':t_=.72*t_+.28*t_.mean()*np.array([1.05,.97,.98])
-    a[...,:3]=np.clip(a[...,:3]/mean*t_,0,255);return Image.fromarray(a.astype('u1'))
+EYES={'Khajiit':(654.5,684.7,238.2,11),'Argonian':(656.3,687.6,238.4,13)}  # where the sheets have the eyes, and how far their colour reaches
+def skin_tone(im,c,race,eye=None):
+    """the skin's colour multiplies the race's own sheet, but not teeth and eyes; the eyes' colour the iris"""
+    a=np.array(im).astype('f4');t=np.ones(a.shape[:2],bool);t[:18,448:704]=False;t[223:256,639:704]=False
+    if c:a[t,:3]*=light(c)
+    if eye:
+        x,x_,y,r=EYES.get(race,(657,686.5,239.3,6));Y,X=np.mgrid[:a.shape[0],:a.shape[1]]+.5
+        q=(np.minimum(np.hypot(X-x,Y-y),np.hypot(X-x_,Y-y))<r);a[q,:3]*=light(eye)*1.6
+    return Image.fromarray(np.clip(a,0,255).astype('u1'))
+SKINS=('Muscular','Athletic','Thin','Average','Fat','Stocky')  # a race has a skin for each named build
+def sheet(K,race,sex,build,_c={}):
+    """-> file of the skin, usual height; table 7, after the lists, presets and heights"""
+    from npc_look import ROW,u
+    if not _c:_c.update(table(79))
+    y=K.T[7][next(t for t,v in ROW.items() if v==(race,sex))];o=25
+    for w in(1,3,1,1,1,1,1,1,1,2,1,1,1):o+=4+u(y,o)*(4*w+1)
+    high=struct.unpack_from('<f',y,o+20)[0];o+=4+16*u(y,o)
+    for _ in range(2):
+        n=u(y,o);o+=4
+        for _ in range(n):
+            o+=12
+            for _ in range(2):o+=4+4*u(y,o)
+    while not(u(y,o)==6 and u(y,o+28)==6):o+=1
+    c=BODY_TRI[build[0]%4] if isinstance(build,(tuple,list)) else ('Average',)*3;w=(build[1],build[2],1-build[1]-build[2]) if isinstance(build,(tuple,list)) else (1,0,0);b=c[int(np.argmax(w))]
+    return u(_c[u(y,o+4+4*SKINS.index(b))],25),round(high,3)
 def from_npc(s,K):
     """fills a spec that only names an NPC"""
     d=K.look(s['npc'],s.get('seed'))
     if d is None:raise ValueError('no humanoid look for NPC %d'%s['npc'])
-    d['skin_file']=232473 if d['race'] in('Khajiit','Argonian') else 136971 if d['sex']=='M' else 177509
+    if d['race']!='Skeleton':d['skin_file'],d['scale']=sheet(K,d['race'],d['sex'],d['build'])
     if d['race'] in('Khajiit','Argonian'):d['parts']={'Head':3 if d['race']=='Khajiit' else 2,'Tail':3 if d['race']=='Khajiit' else 2}
     if d['race']=='Skeleton':d['skin_file'],d['bare'],d['build']=143845,500,'Muscular'  # bones: part 500 of everything, with a skin sheet of its own
     if d['race']=='Orc':d['parts']={'Tusks':0}
@@ -143,13 +164,14 @@ def main(out,spec):
             for w in entries(T88[it]):
                 g=w[2]
                 if w[0] in PART and g<5000 and g in P[s['sex']][PART[w[0]]] and w[0]!=14:use[w[0]]=g
+                if w[0]==60 and not hat and 6 in {q[0] for q in entries(T88[it])}:continue  # the hair that goes under a hat
                 m=w[4+fi] or w[4]
                 if m>40000:mesh.append((w[0],m))
                 t=w[6+fi] or w[6]
                 if t in T80 and w[0] in RECT:layers.append((w[0],struct.unpack_from('>I',T80[t],25)[0],it,tc,struct.unpack_from('>I',T80[t],37)[0]))
-        base=dds(s['skin_file']).resize((1024,512));base=skin_tone(base,s['skin_dye'],s['race']) if s.get('skin_dye') else tint(base,s.get('skin_tint'));a=np.array(base);under=next((np.array(dye(dds(q[1]),dds(q[4]),q[3]) if q[4] and q[3] and isinstance(q[3][0],list) else dds(q[1]))[...,:3].reshape(-1,3).mean(0) for q in layers if q[0]==11),None)
-        if under is not None:a[(a[...,:3].max(2)<14)]=[*under.astype(int),255]  # the skin sheet has unpainted holes that clothes do not always cover
-        a[...,3]=0;a[:,:448,3]=255;a[:256,448:704,3]=255;base=Image.fromarray(a)
+        base=dds(s['skin_file']).resize((1024,512));holes=np.array(base)[...,:3].max(2)<14;holes[:,448:]&=not s.get('scale');base=skin_tone(base,s.get('skin_dye'),s['race'],s.get('eye_dye')) if s.get('scale') else tint(base,s.get('skin_tint'));a=np.array(base);under=next((np.array(dye(dds(q[1]),dds(q[4]),q[3]) if q[4] and q[3] and isinstance(q[3][0],list) else dds(q[1]))[...,:3].reshape(-1,3).mean(0) for q in layers if q[0]==11),None)
+        if under is not None:a[holes]=[*under.astype(int),255]  # the skin sheet has unpainted holes that clothes do not always cover
+        a[...,3]=0;a[:,:448,3]=255;a[:256,448:704,3]=255;a[380:,830:960,3]=255*(s['race'] in('Khajiit','Argonian'));base=Image.fromarray(a)
         own_={g for g,_ in top};bare_=paint(base,[q for q in layers if q[2] in own_],hd,{}) if s.get('undressed') else None;base=paint(base,layers,hd,use)
         z=np.array(base);used=np.zeros((512,1024),bool);used[:,:448]=used[:256,:704]=True
         for rg,t,*_ in layers:x,y=RECT[rg];w_,h_=dds(t).size;used[y:y+h_,x:x+w_]=True
@@ -182,13 +204,13 @@ def main(out,spec):
                     elif s['sex']=='M':PP[:,j_]=np.array(B[j_]['pos'])+c['P'][:,q]-np.array(B0[j_]['pos'])
             loop=n not in('Death','Hit','Attack','Talk');go=in_place(dict(P=PP,Q=Q),B,loop)
             o=len(blob);blob+=np.concatenate([PP,Q],2).astype('<f4').tobytes();CL.append(dict(name=n,travel=round(go,3),off=o,n=c['n'],dur=c['dur'],loop=loop or n=='Talk'))
-        json.dump(dict(name=key,sex=s['sex'],hip=round(float(hip),2),**more,texpng=key+'.png',tex=0,surfaces=SF,bones=[dict(name=b['name'],parent=b['parent'],pos=b['pos'],rot=b['rot'],inv=b['inv'].reshape(-1).tolist()) for b in B],clips=CL),open(f'{out}/{key}.json','w'),default=float);open(f'{out}/{key}.bin','wb').write(blob);print(key,'parts',len(SF),'verts',sum(q['nv'] for q in SF),'layers',[(q[0],q[2]) for q in layers][:14])
+        json.dump(dict(name=key,sex=s['sex'],hip=round(float(hip),2),scale=s.get('scale',1.),**more,texpng=key+'.png',tex=0,surfaces=SF,bones=[dict(name=b['name'],parent=b['parent'],pos=b['pos'],rot=b['rot'],inv=b['inv'].reshape(-1).tolist()) for b in B],clips=CL),open(f'{out}/{key}.json','w'),default=float);open(f'{out}/{key}.bin','wb').write(blob);print(key,'parts',len(SF),'verts',sum(q['nv'] for q in SF),'layers',[(q[0],q[2]) for q in layers][:14])
 def layer(t,tc,mk,hd=None):
     """one picture of a garment or of hair, coloured"""
     im=dds(t)
     if tc and isinstance(tc[0],(list,type(None))):
         hairy=hd and tc is hd;m_=dds(mk) if mk else None
-        if hairy and (m_ is None or np.array(m_)[...,:3].max()<40):return tint(im,[min(1,2*q) for q in tc[0]])
+        if hairy and (m_ is None or np.array(m_)[...,:3].max()<40):return tint(im,(light(tc[0])*1.25).tolist())
         return dye(im,m_,tc,bool(hairy)) if m_ is not None else im
     return tint(im,tc)
 def paint(base,layers,hd,use):

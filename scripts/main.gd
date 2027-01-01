@@ -22,7 +22,7 @@ func _ready() -> void:
 		if arg("frontshot") != "": _frontshot(f, arg("frontshot"))
 		if arg("frontclick") != "": _frontclick(f, arg("frontclick"))
 		var c: Dictionary = await f.chosen; var to := arg("world", str(int(c.world)) if c.world and cache_dir(str(int(c.world))) else "139")
-		over = {"name": c.name, "world": to, "body": Front.body_of(root + "/people", c.race, c.sex, c.look)}
+		over = {"name": c.name, "world": to, "body": Front.body_of(root + "/people", c.race, c.sex, c.look, c.face)}
 		cover = Front.loading(self, f.data.zones.get(to, {})); f.queue_free()
 		if arg("coverseconds") != "": await get_tree().create_timer(float(arg("coverseconds"))).timeout; RenderingServer.render_loop_enabled = true; await RenderingServer.frame_post_draw; await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_jpg(arg("frontclick") + "_cover.jpg", 0.9); RenderingServer.render_loop_enabled = false
 		for i in 3: await get_tree().process_frame
@@ -623,7 +623,7 @@ func _on_players(list: Array) -> void:
 	for q in list:
 		if q.id == net.my_id: continue
 		seen[q.id] = true
-		if not others.has(q.id): others[q.id] = Remote.new(); add_child(others[q.id]); others[q.id].setup(cache_dir(arg("world", "300")).get_base_dir() + "/people", q.name, Front.body_of(cache_dir(arg("world", "300")).get_base_dir() + "/people", Net.RACES[q.race] if q.race < 10 else "", q.body >> 4, q.body & 15)); others[q.id].position = q.pos
+		if not others.has(q.id): others[q.id] = Remote.new(); add_child(others[q.id]); others[q.id].setup(cache_dir(arg("world", "300")).get_base_dir() + "/people", q.name, Front.body_of(cache_dir(arg("world", "300")).get_base_dir() + "/people", Net.RACES[q.race] if q.race < 10 else "", q.body >> 4, q.body & 15, q.face)); others[q.id].position = q.pos
 		others[q.id].goal = q.pos; others[q.id].flags = q.flags; others[q.id].act = q.act; others[q.id].spell = q.spell; others[q.id].skills = skills; others[q.id].wear(q.looks)
 	for id in others.keys(): if not seen.has(id): others[id].queue_free(); others.erase(id)
 ## Headless check: walks east through the real server and reports saved position and who else is visible.
@@ -1222,13 +1222,14 @@ func _mapshot(out: String) -> void:
 ## Pictures of the title, selection and creation screens. Makes two characters and enters the game with the second.
 func _frontshot(f: Front, out: String) -> void:
 	var shot := func(n: String):
+		if arg("pages") and not n in arg("pages").split(","): return  # drawing without a graphics card takes a minute each
 		await get_tree().create_timer(1.0).timeout; RenderingServer.render_loop_enabled = true
-		for i in 3: await RenderingServer.frame_post_draw
+		for i in 8: await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s_%s.jpg" % [out, n], 0.92); RenderingServer.render_loop_enabled = false; print("UI shot ", n)
-	RenderingServer.render_loop_enabled = false; await shot.call("title"); f.go("select"); await get_tree().create_timer(2).timeout
+	seed(4); RenderingServer.render_loop_enabled = false; await shot.call("title"); f.go("select"); await get_tree().create_timer(2).timeout
 	for q in [["Aranel Swiftwind", "Bosmer", 1, "Ebonheart Pact", "Warden", 2], ["Dro-Zira", "Khajiit", 0, "Aldmeri Dominion", "Nightblade", 1]]: print("UI made ", await net.create(f.host, f.account, {"name": q[0], "race": q[1], "sex": q[2], "alliance": q[3], "cls": q[4], "look": q[5]}))
 	f._refresh(); await get_tree().create_timer(1).timeout; f.choose(0); await shot.call("select"); f._sure(); await shot.call("delete"); f._unask()
-	f.go("create"); f.draft = {"sex": 0, "race": "Nord", "alliance": "Ebonheart Pact", "cls": "Dragonknight", "look": 1}; f._draft(); await shot.call("race"); f._tab("Class"); await shot.call("class"); f._tab("Face"); await shot.call("face")
+	f.go("create"); f.draft = {"sex": 0, "race": "Nord", "alliance": "Ebonheart Pact", "cls": "Dragonknight", "look": 1}; f._draft(); f._tab("Race"); await shot.call("race"); f._tab("Class"); await shot.call("class"); f._tab("Body"); await shot.call("body"); f._tab("Face"); await get_tree().create_timer(1).timeout; await shot.call("face"); f.chooser.scroll = 560; f.chooser.queue_redraw(); await shot.call("face2")
 	f.edit.text = "x"; f._make(); print("UI bad name: ", f.note.words); f.edit.text = "Hrothgar"; f._make()
 	await get_tree().create_timer(25).timeout; await shot.call("world"); print("UI online ", net.ready_to_move, " as ", over); get_tree().quit()
 
@@ -1246,7 +1247,11 @@ func _frontclick(f: Front, out: String) -> void:
 	await tap.call(mid.call(f.root, "TitlePlay")); await wait.call(2.0); print("UI page ", f.page)
 	await tap.call(mid.call(f.root, "ZO_CharacterSelectCreate")); await wait.call(0.5); print("UI page ", f.page)
 	await tap.call(mid.call(f.root, "ZO_CharacterCreateGenderSelectionFemaleButton")); await tap.call(mid.call(f.root, "ZO_CharacterCreateRaceColumn13")); await tap.call(mid.call(f.root, "ZO_CharacterCreateRaceAllianceSelector3")); print("UI draft ", f.draft)
-	await tap.call(mid.call(f.root, "TabClass")); await wait.call(0.2); await tap.call(mid.call(f.root, "ClassPick6")); print("UI draft ", f.draft.cls); await tap.call(mid.call(f.root, "TabFace")); await wait.call(0.2); await tap.call(mid.call(f.root, "FaceMore")); print("UI look ", f.draft.look)
+	await tap.call(mid.call(f.root, "TabClass")); await wait.call(0.2); await tap.call(mid.call(f.root, "ClassPick6")); print("UI draft ", f.draft.cls); await tap.call(mid.call(f.root, "TabFace")); await wait.call(0.2); 
+	var row: Dictionary = f.chooser.rows.filter(func(r): return r.get("key") == "hair")[0]; var spot := func(x: float, y: float) -> Vector2: return f.chooser.get_global_transform_with_canvas() * Vector2(f.chooser._left() + x, row.y - f.chooser.scroll + y)
+	await tap.call(spot.call(150.0, 40.0)); var hair: int = f.chooser.look.hair; var before: String = f.draft.face; await tap.call(spot.call(Chooser.LOCK + 8, 40.0)); print("UI hair ", hair, " locked ", f.chooser.locks)
+	for i in 3: await tap.call(mid.call(f.root, "ZO_CharacterCreateRandomizeAppearance")); await wait.call(0.2)
+	print("UI after randomizing: hair kept ", f.chooser.look.hair == hair, ", rest changed ", f.draft.face != before)
 	f.edit.text = "Clicker"; await tap.call(mid.call(f.root, "ZO_CharacterCreateCreateButton")); await wait.call(12.0); print("UI in world as ", over)
 	eso.show_menu(true); await wait.call(1.0); RenderingServer.render_loop_enabled = true
 	for i in 2: await RenderingServer.frame_post_draw

@@ -19,9 +19,18 @@ is in this repository, and none may be added. `scripts/eso_ui.gd` reads those la
 `scripts/hud.gd` builds the in-game display from them. Without `cache/ui` the client falls back to its plain display.
 `scripts/front.gd` is the title screen, character selection and creation (`--front=1`). `tools/export_front.py cache` fetches race, class and
 alliance pictures and texts, loading screens, and writes `cache/looks.json`; `tools/export_person.py cache/people cache/looks.json` then builds
-the 80 bodies to choose from (10 races, 2 sexes, 4 looks). Characters live on the local server; no account or password is asked for.
+80 fixed bodies (10 races, 2 sexes, 4 looks), used when `cache/people/looks.bin` is missing. Characters live on the local server; no account or password is asked for.
 `--frontshot=PREFIX` pictures every screen, `--frontclick=PREFIX` clicks through them, both against a fresh server. `--debug=1` brings back
-the corner text, `--uishot=PREFIX` saves pictures of the display. Matched by eye, because the program keeps them inside itself: the magicka and stamina
+the corner text, `--uishot=PREFIX` saves pictures of the display.
+The place behind them: `export_world.py 138 CACHE/138`, `export_fires.py CACHE 138`, `export_stage.py CACHE/138 CACHE/stage`. World 138, "Pregame", holds the field
+with Ayleid ruins that ESO shows everybody since update 46; the scenes by alliance (to 2020) and by chapter (to 2025) are no longer in an installation.
+The Body and Face pages (`scripts/chooser.gd`): `tools/export_looks.py` reads each race's lists (hair, adornments, markings, brows, colours, ages), heads and
+sliders from the data tables, 690 things and about 140 MB; `scripts/looks.gd` puts a body together from them as it is asked for, and packs a whole
+appearance into some 60 letters that the server keeps and sends to other players. Names, order and corners of the triangles follow the game's layouts
+and its language files, checked against players' pictures of several years. Padlocks keep a value when Randomize is pressed.
+Ours: the sky over that field, where exactly the figure stands, which skin picture goes with which build, and the mix of build and face poses.
+Missing: voices, mounts and pets on the select screen, trying on gear while creating, add-ons and the cinematic in its menu.
+`--pages=body,face` limits `--frontshot` to some pictures. Matched by eye, because the program keeps them inside itself: the magicka and stamina
 colours, some text colours, and how much of the horizon the compass shows.
 
 ## ESO's own interface code and players' addons (experimental)
