@@ -41,6 +41,7 @@ func _stand(q: Dictionary, what: int) -> Node3D:
 		n.scale = Vector3.ONE * (0.9 + 0.2 * fposmod(q.id * 0.618, 1.0))
 	var df := Creature.define(dir, "m%d" % _model(q, what)) if _model(q, what) and FileAccess.file_exists("%s/m%d.json" % [dir, _model(q, what)]) else {}
 	if df: Creature.rig(n, df, Skeleton3D.new(), AnimationPlayer.new())
+	if _model(q, what): Fires.give(n, _model(q, what))
 	if q.kind == "skyshard": n.position.y += 0.6
 	if q.kind in ["skyshard", "water", "rune"]:
 		var l := OmniLight3D.new(); l.light_color = Color(0.55, 0.8, 1.0) if q.kind != "rune" else Color(0.6, 0.9, 0.75); l.light_energy = 2.2 if q.kind == "skyshard" else 0.7; l.omni_range = 8.0 if q.kind == "skyshard" else 3.0; l.position.y = 0.5; n.add_child(l)

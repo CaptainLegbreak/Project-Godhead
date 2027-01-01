@@ -62,7 +62,8 @@ def skies(q):
 def pieces(d,at=(0,0)):
     """Things and lights in one file of placements: a count and 96 bytes each (model number 17th), then a count and 312 bytes each.
     Numbers of a light, as ESO's shaders and waveforms use them: 15-17 colour, 19 strength, 20 reach in metres, 21 how sharply it fades, 23-25 its stretch,
-    26-28 share of its strength by day, at dusk and at night, 29 how it flickers, 31 angle, 34 kind (1: a spotlight)."""
+    26-28 share of its strength by day, at dusk and at night, 29 how it flickers, 31 angle, 34 kind (1: a spotlight),
+    36 and 37 width and height of a window and 38 its picture, if 39 is 2: then it is no lamp but the sun falling in, and it faces outwards."""
     n,=struct.unpack_from('<I',d,4);w=np.frombuffer(d,'<u4',24*n,8).reshape(n,24);f=w.view('<f4')
     O=np.column_stack([w[:,17],at[0]+f[:,7],f[:,8],at[1]+f[:,9],f[:,4],f[:,5],f[:,6]])
     o=8+96*n;c,=struct.unpack_from('<I',d,o);w=np.frombuffer(d,'<u4',78*c,o+4).reshape(c,78);f=w.view('<f4');L=[]
@@ -71,6 +72,7 @@ def pieces(d,at=(0,0)):
         L.append(dict(pos=[round(float(at[0]+b[7]),2),round(float(b[8]),2),round(float(at[1]+b[9]),2)],turn=[round(float(v),3) for v in b[4:7]],colour=[round(float(v),4) for v in b[15:18]],
             power=round(float(b[19]),2),reach=round(float(b[20]),2),fade=round(float(b[21]),2),stretch=[round(float(v),2) for v in b[23:26]],hours=[round(float(v),2) for v in b[26:29]],
             flicker=int(a[29]),angle=round(float(b[31]),1),spot=int(a[34]==1)))
+        if a[39]==2 and a[34]!=1:L[-1]|=dict(window=[round(float(b[36]),2),round(float(b[37]),2)],mask=int(a[38]))
     return O,L
 def placed(q):
     """Everything that stands in a world, tile by tile. (Family 0x48 holds the trees once more, in one piece.)"""
@@ -81,6 +83,9 @@ def placed(q):
 def lights(q,out,L):
     """CACHE/N/lights.json: the lights, and how each kind of flicker goes: [least, most, shortest and longest time between changes]."""
     W=table(111);json.dump(dict(lights=L,flicker={i:[round(float(v),3) for v in struct.unpack_from('<4f',W[i],25)] for i in {l['flicker'] for l in L} if i in W}),open(out+'/lights.json','w'),separators=(',',':'))
+    for m in {l['mask'] for l in L if 'mask' in l}:     # what the window lets through
+        x=row(m);f=f'{out}/tex/{m}.dds';d=decode(x) if x is not None else b'';j=d.find(b'DDS ',0,64)
+        if j>=0 and not os.path.exists(f):open(f,'wb').write(d[j:])
 def again(q,out):
     I=json.load(open(out+'/world.json'));O,L=placed(q);ids=np.array([m['id'] for m in I['models']]);known=np.isin(O[:,0].astype(int),ids)
     print('things',len(O),'before',I['objects'],'of models not converted yet',int((~known).sum()),'lights',len(L));O=O[known];o=np.argsort(ids)

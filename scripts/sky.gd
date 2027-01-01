@@ -2,11 +2,11 @@ class_name EsoSky extends Node3D
 ## Sun, sky, fog and surrounding light of a world. Colours come from the world's own data (world.json "sky"); the path of the sun is our own.
 const PLAIN := {"horizon": [0.6, 0.7, 0.85], "zenith": [0.2, 0.33, 0.7], "sunside": [0.7, 0.7, 0.75], "disc": [0.8, 0.75, 0.6], "disc_gloss": 0.4, "fog": [0.4, 0.5, 0.62], "fog_sun": [0.6, 0.6, 0.55], "fog_near": 40.0, "fog_far": 700.0, "fog_top": 0.6, "fog_low": -0.2, "fog_power": 1.0, "sun": [1, 0.93, 0.8], "sun_power": 3.2, "sky": [0.45, 0.6, 0.9], "ground": [0.6, 0.58, 0.5], "ambient": 1.4, "body": [0.9, 0.85, 0.75], "body_power": 2.0, "body_glow": 0.25}
 const NAMES := {"eso_sun_dir": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3(0.5, 0.7, 0.5)], "eso_sky": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3.ONE], "eso_ground": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3.ONE],
-	"eso_fog": [RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4.ONE], "eso_fog_sun": [RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4.ONE], "eso_fog_range": [RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4(40, 700, 1, 0)], "eso_body": [RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4.ZERO], "eso_stage": [RenderingServer.GLOBAL_VAR_TYPE_FLOAT, 0.0]}
+	"eso_sun": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3.ONE], "eso_fog": [RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4.ONE], "eso_fog_sun": [RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4.ONE], "eso_fog_range": [RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4(40, 700, 1, 0)], "eso_body": [RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4.ZERO], "eso_stage": [RenderingServer.GLOBAL_VAR_TYPE_FLOAT, 0.0]}
 const DAY := 20955.0  ## seconds in one of the game's days
 static var ready_ := false
 static var plain_cube: Cubemap
-var sun := DirectionalLight3D.new(); var env := Environment.new(); var mat := ShaderMaterial.new(); var data: Dictionary; var under := false; var hour := 12.0; var hours := Vector3(1, 0, 0); var fixed := false; var _next := 0.0
+var sun := DirectionalLight3D.new(); var env := Environment.new(); var mat := ShaderMaterial.new(); var data: Dictionary; var under := false; var toward := Vector3.UP; var hour := 12.0; var hours := Vector3(1, 0, 0); var fixed := false; var _next := 0.0
 
 ## The shaders look these up by name, so they must exist before any of them loads.
 static func globals() -> void:
@@ -54,13 +54,13 @@ func apply() -> void:
 		if data.day[k] is Array: v[k] = _c(data.day[k]).lerp(_c(data.dusk[k]), dusk).lerp(_c(data.night[k]), night) if night == 0.0 else _c(data.dusk[k]).lerp(_c(data.night[k]), night)
 		else: v[k] = lerpf(lerpf(data.day[k], data.dusk[k], dusk), data.night[k], night) if night == 0.0 else lerpf(data.dusk[k], data.night[k], night)
 	# the sun by day, the moon's light by night, both coming over from east to west
-	var a := (hour - 6.5) / 11.0 * PI if night < 0.5 else fposmod(hour - 19.0, 24.0) / 10.0 * PI; a = clampf(a, 0.16, PI - 0.16); var to := Vector3(cos(a), sin(a) * 0.8, 0.55).normalized()
+	var a := (hour - 6.5) / 11.0 * PI if night < 0.5 else fposmod(hour - 19.0, 24.0) / 10.0 * PI; a = clampf(a, 0.16, PI - 0.16); var to := Vector3(cos(a), sin(a) * 0.8, 0.55).normalized(); toward = to
 	sun.look_at_from_position(Vector3.ZERO, -to, Vector3.UP); sun.light_color = v.sun.linear_to_srgb(); sun.light_energy = v.sun_power; sun.visible = v.sun_power > 0.01 and not under
 	var amb: float = v.ambient * (4.0 if data.get("inside") else 1.0)  # lamps and glowing plants underground are not lights yet, so the general light stands in for them
 	if under:  # the same by day and night
 		amb = 1.6; v.sky = Color(0.42, 0.44, 0.5); v.ground = Color(0.4, 0.36, 0.32); v.fog = Color(0.035, 0.04, 0.055); v.fog_sun = v.fog; v.fog_near = 15.0; v.fog_far = 130.0; v.fog_top = 2.0; v.fog_power = 1.0
 	var sk := _v(v.sky) * amb; var g := _v(v.ground) * amb; var b := _v(v.body) * float(v.body_power)
-	for p in [["eso_sun_dir", to], ["eso_sky", sk], ["eso_ground", g], ["eso_fog", _w(v.fog, v.fog_power)], ["eso_fog_sun", _w(v.fog_sun, 1.0)], ["eso_fog_range", Vector4(v.fog_near, v.fog_far, v.fog_top, v.fog_low)], ["eso_body", _w(Color(sk.x * b.x, sk.y * b.y, sk.z * b.z) / maxf(amb, 0.1), v.body_glow)]]: RenderingServer.global_shader_parameter_set(p[0], p[1])
+	for p in [["eso_sun_dir", to], ["eso_sky", sk], ["eso_sun", Vector3.ZERO if under else _v(v.sun) * float(v.sun_power)], ["eso_ground", g], ["eso_fog", _w(v.fog, v.fog_power)], ["eso_fog_sun", _w(v.fog_sun, 1.0)], ["eso_fog_range", Vector4(v.fog_near, v.fog_far, v.fog_top, v.fog_low)], ["eso_body", _w(Color(sk.x * b.x, sk.y * b.y, sk.z * b.z) / maxf(amb, 0.1), v.body_glow)]]: RenderingServer.global_shader_parameter_set(p[0], p[1])
 	for n in ["horizon", "zenith", "sunside"]: mat.set_shader_parameter(n, _v(v[n]))
 	mat.set_shader_parameter("disc", _w(v.disc, v.disc_gloss)); mat.set_shader_parameter("night", night)
 	for i in mini(3, data.clouds.size()):

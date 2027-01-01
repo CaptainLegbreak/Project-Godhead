@@ -125,8 +125,13 @@ people's battle cries, which the game keeps in a compressed form of its own. The
 Cave mouths are holes in the ground: chunk 7 of a ground tile is a mask (16 bits per square), written to `holes.json` by `export_world.py`.
 The lights are ESO's own (`lights.json`, `scripts/lamps.gd`): place, colour, strength, reach, sharpness, share by day, dusk and night, and flicker stand behind the things in
 each tile of a world, and they fade as in ESO's shaders, (1 - distance / reach) ^ sharpness. The nearest 64 are lit (16 on old graphics cards); an oval reach is made round, and the
-few spotlights are left out. `export_world.py N cache/N --again` adds them, and the right sky, to a world converted before, in seconds. Ours still: the dim light and the fog indoors, for
+few spotlights are left out. Some of them are no lamps but the sun falling in through a window: they throw the window's pattern on the floor while the sun stands on that side.
+Old graphics cards show a plain round patch instead. `export_world.py N cache/N --again` adds them, and the right sky, to a world converted before, in seconds. Ours still: the dim light and the fog indoors, for
 what links a cave to one of ESO's 1,666 moods for the inside (table 146) has not been found. It is not in the doors, the rooms (92), the ambiences (53) or the triggers (75).
+Flames, smoke, sparks, drifting snow, spray and the gate to Oblivion are ESO's as well (`cache/N/effects.json`, `tools/export_fires.py`, `scripts/fires.gd`,
+`shaders/particle.gdshaderinc`): each model's record names them, and how often, how long, how big, how fast and in what colour comes from ESO's own particle files.
+After converting a world run `export_fires.py cache N`, with the same settings as `export_world.py`. Ours: how the air stirs sparks, and that an effect is as big on
+every model. Not there: shimmering air, effects made of whole models, and the marks over fishing holes, skyshards and pure water, which have not been found.
 `tools/foes.py TABLES LANG cache/foes.json NPC_NUMBER ...` writes how each foe really fights: its attacks with wind-up, wait, reach, angle and whether
 a bash stops them. Server and client use it by the creature's name, over `content/kinds.json`; a spawn marked `"tuned": true` keeps its own numbers.
 For Bleakrock: 14000 19086 24495 25153 24262 24385 24431 24395 53851 24372 24340 24341 1870 24338. Health follows the strength class in the record, with
@@ -136,7 +141,7 @@ The island's main story (A Beginning at Bleakrock, The Missing of Bleakrock, Spa
 anything placed in `content/139.json` can carry `"when"`: a part of a quest, a list of which any will do, or `{"all": [...]}`. Creatures and fires can too, and with
 `"once": true` a creature runs its route a single time. `"npc": NUMBER` makes one placement greet and stand the way that ESO record does, so somebody can sit
 hurt at a gate and wait at a tomb later. ESO's: every word, the order of the steps, the spots of the goals, the soldiers' looks and attacks. From UESP's log: where the
-soldiers and the villagers stand. Ours: the flames, the villagers' exact places at the tomb, how long the refugees take, and that the village is itself again once
+soldiers and the villagers stand. Ours: where it burns and how high, the villagers' exact places at the tomb, how long the refugees take, and that the village is itself again once
 one has escaped, since the next island is not built. The story ends on the boat; in ESO its last words are spoken in Dhalmora.
 `--stage=q4002:3,q3995:99` with `--shots` shows the world at those points. `--offline=1 --reach=x,y,z:x,y,z` checks that one can walk from one place to another,
 on foot, over any number of storeys, never through walls.

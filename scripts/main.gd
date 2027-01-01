@@ -30,6 +30,7 @@ func _ready() -> void:
 	var w := arg("world", "300"); var d := cache_dir(w)
 	if d.is_empty(): hud.text = "World %s has not been exported yet. Ask Claude to export it." % w; return
 	var t0 := Time.get_ticks_msec(); world = GameWorld.new(); add_child(world); world.load_world(d)
+	var burn := Fires.new(); add_child(burn); burn.setup(world.dir, world.info.models)
 	heaven = EsoSky.new(); add_child(heaven); heaven.setup(d, world.info, arg("hour"))
 	print("loaded world ", w, " in ", Time.get_ticks_msec() - t0, " ms ", world.stats)
 	var cp := "res://content/%s.json" % w; var c = JSON.parse_string(FileAccess.get_file_as_string(cp)) if FileAccess.file_exists(cp) else null
@@ -162,7 +163,7 @@ func addon_deed(what: String, id: String) -> void:
 var eso_lamps: Lamps; var lamps := []; var lamp_t := 0.0; var lamp_at := Vector3.ZERO
 func _lamps(p: Vector3) -> void:
 	if eso_lamps == null: eso_lamps = Lamps.new(); add_child(eso_lamps); eso_lamps.setup(world.dir)
-	if eso_lamps.all: eso_lamps.follow(p, heaven.hours, get_process_delta_time())
+	if eso_lamps.all: eso_lamps.follow(p, heaven.hours, get_process_delta_time(), heaven.toward)
 	lamp_t -= get_process_delta_time(); if lamp_t > 0 and p.distance_to(lamp_at) < 8: return
 	lamp_t = 0.4; lamp_at = p; heaven.below(things.indoors(p)); if eso_lamps.all: return
 	var near := world.flames.filter(func(f): return f[0].distance_squared_to(p) < 2500.0); near.sort_custom(func(a, b): return a[0].distance_squared_to(p) < b[0].distance_squared_to(p))
@@ -325,9 +326,10 @@ func _pretend() -> Dictionary:
 	var at := {}; for q in arg("stage").split(",", false): var p: PackedStringArray = q.split(":"); at[p[0]] = [int(p[1]), int(p[2]) if p.size() > 2 else 0]
 	return at
 var fires := []  ## [node, when it burns]
+const BLAZE := 10385  ## ESO's effect for a great fire: smoke, sparks and four kinds of flames
 func _burn(f: Dictionary) -> void:
-	var n := Node3D.new(); add_child(n); n.position = Vector3(f.pos[0], f.pos[1], f.pos[2]); var m := ShaderMaterial.new(); m.shader = load("res://shaders/flame.gdshader")
-	for i in 3:
+	var n := Node3D.new(); add_child(n); n.position = Vector3(f.pos[0], f.pos[1], f.pos[2]); Fires.lay(n, BLAZE, [Transform3D.IDENTITY], f.size * 0.9, 700.0); var m := ShaderMaterial.new(); m.shader = load("res://shaders/flame.gdshader")
+	for i in (3 if n.get_child_count() == 0 else 0):  # our own flames only where ESO's are not there
 		var q := MeshInstance3D.new(); var s := QuadMesh.new(); s.size = Vector2(1, 1.5); s.center_offset.y = 0.75; s.material = m; q.mesh = s; q.scale = Vector3.ONE * f.size * [1.0, 0.7, 0.6][i]; q.position = Vector3([0.0, 0.35, -0.4][i], 0, [0.0, 0.3, -0.25][i]) * f.size; q.extra_cull_margin = 4; q.visibility_range_end = 700; n.add_child(q)
 	var l := OmniLight3D.new(); l.light_color = Color(1, 0.55, 0.2); l.light_energy = 2.0; l.omni_range = 5.0 * f.size; l.position.y = f.size * 0.6; l.distance_fade_enabled = true; l.distance_fade_begin = 90; n.add_child(l); fires.append([n, f.get("when", {})])
 func _people() -> Array: return npcs.filter(func(n): return not n.get_meta("gone", false) and not n.info.has("silent")) + get_tree().get_nodes_in_group("creatures").filter(func(c): return not c.said.is_empty() and not c.get_meta("gone", false) and not (c.citizen and c.state in ["dead", "chase", "return", "stun", "stagger"]))

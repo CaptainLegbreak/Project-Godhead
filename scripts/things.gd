@@ -20,6 +20,7 @@ func build(cl: CanvasLayer, n: Net, p: Player, w: GameWorld, q: QuestLog, props:
 		doors[int(e.id)] = e.ends
 		for s in e.ends if e.get("look", "") == "portal" else []:  # a door the world has no model for
 			var gate := MeshInstance3D.new(); var disc := QuadMesh.new(); disc.size = Vector2(2.6, 3.4); var m := ShaderMaterial.new(); m.shader = load("res://shaders/portal.gdshader"); disc.material = m; gate.mesh = disc; gate.extra_cull_margin = 2; gate.visibility_range_end = 80; add_child(gate)
+			if Fires.named(gate, "portal"): gate.mesh = null; gate.get_children().map(func(q): q.position.y = -1.7)  # ESO's gate; the swirl of our own only without it
 			var l := OmniLight3D.new(); l.light_color = Color(1, 0.42, 0.14); l.light_energy = 2.5; l.omni_range = 9; gate.add_child(l); gate.position = Vector3(s.pos[0], s.pos[1] + 1.7, s.pos[2])
 # -- spike traps ------------------------------------------------------------------------
 var spikes: Array[Node3D] = []; var spiked := false; var since := 0.0
