@@ -141,8 +141,8 @@ def lighting(q):
             sun=f(c),sun_power=f(c+12,1)[0],sky=f(c+20),ground=f(c+36),ambient=f(c+48,1)[0],body=f(c+56),body_power=f(c+68,1)[0],body_glow=f(c+72,1)[0])
     L=[]
     for o in(973,1053,1133):
-        if o+68<=len(z) and i(o):L.append(dict(tex=i(o),day=f(o+8,4),dusk=f(o+28,4),night=f(o+48,4),move=f(o+64,2) if o+72<=len(z) else [0,0]))
-    R['clouds']=L;return R
+        if o+68<=len(z) and i(o):L.append(dict(tex=i(o),off=i(o+72) if o+76<=len(z) else 0,day=f(o+8,4),dusk=f(o+28,4),night=f(o+48,4),move=f(o+64,2) if o+72<=len(z) else [0,0]))
+    R['clouds']=L;R['glint']=[f(897+4),f(917+4),f(937+4)] if not i(965) else [[0,0,0]]*3;return R   # off: layers that are there but switched off; glint: the stars' colour by day, dusk and night
 def convert(ids,tex):
     """Models by their numbers: their surfaces, all corners in one block, the finer shading in another; tex collects the pictures they use."""
     models=[];blob=bytearray();fine=bytearray();miss=[];names=collections.Counter()

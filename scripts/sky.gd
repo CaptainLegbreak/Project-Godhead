@@ -31,6 +31,9 @@ func setup(dir: String, info: Dictionary, at := "") -> void:
 	sun.shadow_enabled = true; sun.directional_shadow_max_distance = 220; sun.shadow_blur = 1.5; add_child(sun)
 	mat.shader = load("res://shaders/sky.gdshader"); var pics: Array = data.clouds.map(func(c): return c.tex); if data.has("stars"): _pic("stars", dir, data.stars)
 	for i in mini(3, pics.size()): _pic(["high", "far1", "far2"][i], dir, pics[i])
+	var runs := []  # how fast the clouds drift is ESO's in proportion, the unit is ours
+	for i in 3: var q: Dictionary = data.clouds[i] if i < data.clouds.size() else {}; runs.append(Vector2(q.get("move", [1, 0])[0], q.get("move", [1, 0])[1]) * 0.0004)
+	mat.set_shader_parameter("runs", Vector4(runs[0].x, runs[0].y, runs[1].x, runs[1].y)); mat.set_shader_parameter("run3", runs[2]); mat.set_shader_parameter("start", float(info.get("clouds_from", 0.0)))
 	var sky := Sky.new(); sky.sky_material = mat; sky.radiance_size = Sky.RADIANCE_SIZE_32; sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL; env.sky = sky; env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_sky_affect = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = 1.0;  # ESO shows its colours as they are
@@ -67,7 +70,7 @@ func apply() -> void:
 	if still: to = Vector3(sin(deg_to_rad(still[0])) * cos(deg_to_rad(still[1])), sin(deg_to_rad(still[1])), -cos(deg_to_rad(still[0])) * cos(deg_to_rad(still[1])))
 	toward = to; var from := to  # ESO holds the light higher than the sun one sees, so that shadows never get endless
 	if still.size() > 2: from = Vector3(to.x, 0, to.z).normalized() * cos(deg_to_rad(still[2])) + Vector3.UP * sin(deg_to_rad(still[2]))
-	sun.look_at_from_position(Vector3.ZERO, -from, Vector3.UP); sun.light_color = v.sun.linear_to_srgb(); sun.light_energy = v.sun_power; sun.visible = v.sun_power > 0.01 and not under; rays.visible = sun.visible
+	sun.look_at_from_position(Vector3.ZERO, -from, Vector3.UP); sun.light_color = v.sun.linear_to_srgb(); sun.light_energy = v.sun_power * (float(still[3]) if still.size() > 3 else 1.0); sun.visible = v.sun_power > 0.01 and not under; rays.visible = sun.visible
 	var ry: Color = v.get("rays", Color(0, 0.5, 1)); if rays.mesh: for q in [["above", ry.r], ["reach", ry.g], ["much", ry.b]]: rays.mesh.material.set_shader_parameter(q[0], q[1])
 	var amb: float = v.ambient * (4.0 if data.get("inside") else 1.0)  # lamps and glowing plants underground are not lights yet, so the general light stands in for them
 	if under:  # the same by day and night
@@ -75,9 +78,9 @@ func apply() -> void:
 	var sk := _v(v.sky) * amb; var g := _v(v.ground) * amb; var b := _v(v.body) * float(v.body_power)
 	for p in [["eso_sun_dir", to], ["eso_sky", sk], ["eso_sun", Vector3.ZERO if under else _v(v.sun) * float(v.sun_power)], ["eso_ground", g], ["eso_fog", _w(v.fog, v.fog_power)], ["eso_fog_sun", _w(v.fog_sun, 1.0)], ["eso_fog_range", Vector4(v.fog_near, v.fog_far, v.fog_top, v.fog_low)], ["eso_body", _w(Color(sk.x * b.x, sk.y * b.y, sk.z * b.z) / maxf(amb, 0.1), v.body_glow)]]: RenderingServer.global_shader_parameter_set(p[0], p[1])
 	for n in ["horizon", "zenith", "sunside"]: mat.set_shader_parameter(n, _v(v[n]))
-	mat.set_shader_parameter("disc", _w(v.disc, v.disc_gloss)); mat.set_shader_parameter("night", night)
+	mat.set_shader_parameter("disc", _w(v.disc, v.disc_gloss)); var gl: Array = data.get("glint", [[0, 0, 0], [0, 0, 0], [1, 1, 1]]); mat.set_shader_parameter("glint", _v(_c(gl[0]).lerp(_c(gl[1]), dusk).lerp(_c(gl[2]), night)))
 	for i in mini(3, data.clouds.size()):
-		var c: Dictionary = data.clouds[i]; var q := _c(c.day).lerp(_c(c.dusk), dusk) if night == 0.0 else _c(c.dusk).lerp(_c(c.night), night); mat.set_shader_parameter(["high_c", "far1_c", "far2_c"][i], _w(q, q.a))
+		var c: Dictionary = data.clouds[i]; var q := _c(c.day).lerp(_c(c.dusk), dusk) if night == 0.0 else _c(c.dusk).lerp(_c(c.night), night); mat.set_shader_parameter(["high_c", "far1_c", "far2_c"][i], _w(q, 0.0 if c.get("off") else q.a))
 	# plain Godot materials that are still about
 	env.ambient_light_color = Color(sk.x + g.x, sk.y + g.y, sk.z + g.z).linear_to_srgb() * 0.5; env.ambient_light_energy = 0.35; env.fog_light_color = v.fog.linear_to_srgb(); env.fog_depth_begin = v.fog_near; env.fog_depth_end = v.fog_far; env.fog_depth_curve = 1.0; env.fog_density = 1.0
 

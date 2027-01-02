@@ -90,7 +90,9 @@ func _terrain() -> void:
 	var look := PackedVector4Array(); look.resize(32); look.fill(Vector4(0.2, 0, 4, 0)); var under: Array = info.get("under", []); var raised: Array = under.map(func(u): return u[0])
 	for i in mini(32, under.size()): look[i] = Vector4(under[i][1], under[i][2], maxf(under[i][3], 0.25), 1 if tex_there(int(under[i][0])) else 0)
 	if raised.any(func(u): return tex_there(int(u))): m.set_shader_parameter("bumps", _stack(raised))
-	m.set_shader_parameter("look", look); var paint := FileAccess.get_file_as_bytes(dir + "/tint.rgb8") if FileAccess.file_exists(dir + "/tint.rgb8") else PackedByteArray()
+	var lay := PackedVector4Array(); lay.resize(32); var begins: Dictionary = info.get("lay", {})  # only known where a picture of the real place shows it
+	for g in begins: var at: int = info.ground.find(float(g)); if at >= 0 and at < 32: lay[at] = Vector4(begins[g][0], begins[g][1], 0, 0)
+	m.set_shader_parameter("lay", lay); m.set_shader_parameter("look", look); var paint := FileAccess.get_file_as_bytes(dir + "/tint.rgb8") if FileAccess.file_exists(dir + "/tint.rgb8") else PackedByteArray()
 	if paint.size() == sw * sh * 3: m.set_shader_parameter("paint", ImageTexture.create_from_image(Image.create_from_data(sw, sh, false, Image.FORMAT_RGB8, paint)))
 	m.set_shader_parameter("ground", arr); m.set_shader_parameter("world_size", Vector2(int(info.nx), int(info.nz)) * 100.0)
 	var idx := PackedInt32Array()

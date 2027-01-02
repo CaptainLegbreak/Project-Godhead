@@ -17,17 +17,16 @@ func setup(n: Net, h: String, a: String, dir: String) -> void:
 	add_child(cl); cl.add_child(root); root.size = Vector2(1920, 1080); _stage(); _title(); _select(); _create(); _note(); Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; go("select" if again else "title")
 # -- the room behind ------------------------------------------------------------------
 ## ESO keeps its characters in a world of their own, "Pregame": here the field with Ayleid ruins that it shows since June 2025 (tools/export_stage.py).
-## Where the figure stands and which way the camera looks are worked out from a player's picture. Without that place: a picture of the zone.
-const STAND := Vector3(155.36, 0, 493.7); const TURN := 11.03  ## degrees from north, if the place itself does not say
+## Where the figure stands and which way the camera looks are worked out from a picture of the real screen. Without that place: a picture of the zone.
+const STAND := Vector3(155.33, 0, 493.61); const TURN := 11.66  ## degrees from north, if the place itself does not say
 var room: GameWorld; var heaven: EsoSky; var lamps: Lamps; var grass: Grass; var spot := Transform3D.IDENTITY
 ## The place itself, as tools/export_stage.py cut it out of ESO's world.
 func _field() -> void:
 	var d := cache + "/stage"; room = GameWorld.new(); add_child(room); room.load_world(d); var burn := Fires.new(); add_child(burn); burn.setup(d, room.info.models); heaven = EsoSky.new(); add_child(heaven); heaven.setup(d, room.info, "12"); lamps = Lamps.new(); add_child(lamps); lamps.setup(d); grass = Grass.new(); add_child(grass); grass.setup(room)
-	for l in lamps.pool: l.shadow_enabled = true  # the figure's shadow is not the sun's: ESO hung a warm lamp up at its left
 	var at := Vector3(room.info.stand[0], 0, room.info.stand[1]) if room.info.has("stand") else STAND; var turned: float = room.info.stand[2] if room.info.has("stand") and room.info.stand.size() > 2 else TURN
 	spot = Transform3D(Basis(Vector3.UP, deg_to_rad(-turned)), Vector3(at.x, room.height_at(at.x, at.z), at.z)); if body: body.position = spot.origin
 func _stage() -> void:
-	cam.fov = 42.76; EsoSky.lens(cam); add_child(cam); cam.make_current();
+	cam.fov = 47.13; EsoSky.lens(cam); add_child(cam); cam.make_current();
 	if FileAccess.file_exists(cache + "/stage/world.json"): _field(); return
 	var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color("07080a"); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("8792a8"); e.ambient_light_energy = 0.55; e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new(); we.environment = e; add_child(we); EsoSky.globals()
@@ -229,10 +228,10 @@ func _process(dt: float) -> void:
 	turn += spin * dt; zoom = lerpf(zoom, near, minf(1, dt * 7)); if body: body.rotation.y = spot.basis.get_euler().y + turn
 	if fresh: fresh = false; _draft()
 	if lamps: lamps.follow(spot.origin, heaven.hours, dt, heaven.toward); grass.follow(spot.origin)
-	# ESO's camera, worked out from a player's picture of this field: thirteen ruins and trees whose places are known fix it to a pixel or two. 3.02 m away, 42.8 degrees
-	# high, looking 2 degrees down from 1.22 m above the ground, the figure 0.42 m left of the middle. Closer to the face only on the creation page.
-	var tall: float = body.get_meta("tall", 1.8) if body else 1.8; var far := lerpf(3.02, 1.0, zoom); cam.position = spot * Vector3(0, lerpf(1.22, tall - 0.2, zoom), far)
-	cam.global_basis = spot.basis * Basis(Vector3.RIGHT, deg_to_rad(lerpf(-2.0, 0.0, zoom))); cam.h_offset = lerpf(0.42, 0.13, zoom)
+	# ESO's camera, worked out from the owner's own picture of this field: a thousand points, from stones at the figure's feet to ruins 400 m off, fix it to a pixel or two.
+	# 2.92 m away, 47.1 degrees high, looking 3.8 degrees down from 1.24 m above the ground, the figure 0.39 m left of the middle. Closer to the face only in creation.
+	var tall: float = body.get_meta("tall", 1.8) if body else 1.8; var far := lerpf(2.92, 1.0, zoom); cam.position = spot * Vector3(0, lerpf(1.24, tall - 0.2, zoom), far)
+	cam.global_basis = spot.basis * Basis(Vector3.RIGHT, deg_to_rad(lerpf(-3.82, 0.0, zoom))); cam.h_offset = lerpf(0.39, 0.13, zoom)
 	if page == "title":
 		var k := maxf(root.size.x / 1920, root.size.y / 1080)
 		for n in sky:
