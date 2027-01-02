@@ -2,11 +2,13 @@
 global uniform vec3 eso_sun_dir;   // towards the sun
 global uniform vec3 eso_sky;       // colour of light from above, strength included
 global uniform vec3 eso_ground;    // colour of light from below
+global uniform vec3 eso_sun;       // the sun itself, strength included; most things get it from the engine instead
 global uniform vec4 eso_fog;       // colour, how sharply it builds up
 global uniform vec4 eso_fog_sun;   // colour looking at the sun
 global uniform vec4 eso_fog_range; // near, far, top, low
 global uniform vec4 eso_body;      // light that follows the camera, for people; a = glow with distance
 global uniform samplerCube eso_around : filter_linear_mipmap;
+global uniform vec3 eso_hours;     // how much of it is day, dusk, night
 global uniform float eso_stage;    // 1 on the title and character screens: no fog
 
 varying vec3 v_spec;
@@ -36,5 +38,5 @@ void light() {
 	if (!LIGHT_IS_DIRECTIONAL && abs(SPECULAR_AMOUNT - 1.0) > 0.0005) a = pow(1.0 - pow(clamp(1.0 - sqrt(a), 0.0, 1.0), 0.25), SPECULAR_AMOUNT);
 	vec3 c = LIGHT_COLOR / PI * a;
 	DIFFUSE_LIGHT += c * spread(dot(NORMAL, LIGHT));
-	SPECULAR_LIGHT += c * v_spec * shine(NORMAL, LIGHT, VIEW, v_gloss);
+	SPECULAR_LIGHT += min(c * v_spec * shine(NORMAL, LIGHT, VIEW, v_gloss), vec3(8.0)); // single points must not outshine the sun, the far blur would make discs of them
 }

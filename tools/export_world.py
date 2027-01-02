@@ -37,6 +37,17 @@ def unpack(v):
     """Two 16-bit numbers hold a direction: x, y and, in the top bit of x, which way z points."""
     p=(v.astype('f8')+32768)/32768;sg=np.floor(p[:,0])*2-1;n=(2*(p-np.floor(p))-1)*32769/32767
     z=np.sqrt(np.clip(1-(n*n).sum(1),0,1))*sg;n=np.column_stack([n,z]);return n/np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-9)
+def ways(E,X):
+    """How ESO wants a material drawn, apart from its pictures: kind 1 liquids, 2 banks of mist, 4 with finer bumps; pictures that run; soft meeting with what is behind; glow by day, dusk, night."""
+    f=lambda k:round(float(E.get(k) or 0),3);o={};k=int(E.get('materialType') or 0)
+    if k in(1,2,4):o['kind']=k
+    if 'detail' in X and str(E.get('detail') or '').lower().endswith('_n.dds'):o['relief']=X.pop('detail')
+    q=[f('AnimateU_Layer1'),f('AnimateV_Layer1'),f('AnimateU_Layer2'),f('AnimateV_Layer2')]
+    if any(q):o['roll']=q
+    if f('SoftAlphaDepth'):o['soft']=f('SoftAlphaDepth')
+    q=[f('ZosDayGlow'),f('ZosDuskGlow'),f('ZosNightGlow')]
+    if 'ZosDayGlow' in E and q!=[1,1,1]:o['glows']=q
+    return o
 def shade(v,u,fall):
     """Per corner: true normal, tangent (w = which way the other one points), colour, second texture position."""
     k=len(u);N=fall;T=np.tile(np.array([1,0,0,1],'<f4'),(k,1));C=np.full((k,4),255,'u1');U2=np.zeros((k,2),'<f4');q=v.dtype.names
@@ -138,16 +149,16 @@ def convert(ids,tex):
                 f0,c=int(G['TriFirst'][0])*3,int(G['TriCount'][0])*3;J=I[f0:f0+c]
                 if c<3:continue
                 u,inv=np.unique(J,return_inverse=True);p=P[u];n=smooth_normals(p,inv.reshape(-1));mb=me['MaterialBindings'];mm=int(G['MaterialIndex'][0]);M=(mb[mm] or {}).get('Material') if mm<len(mb) else None
-                t=0;alpha=0;two=0;X={};E={}
+                t=0;alpha=0;two=0;X={};E={};ex={}
                 if M:
                     E=M.get('ExtendedData') or {};alpha=int(E.get('alpha') or 0);two=int(E.get('twoSided') or 0)
                     for mp in M.get('Maps') or []:
                         z=int((((mp or {}).get('Map') or {}).get('Texture') or {}).get('ExtendedData',{}).get('FileIndex',0)) if mp else 0
                         if z:X[mp['Usage']]=z
-                    if 'detail' in X and str(E.get('detail') or '').lower().endswith('_n.dds'):X.pop('detail');X.pop('diffuse2',0)  # finer relief, not a mask for a second picture; not drawn yet
-                    t=X.pop('diffuse',0);tex.update(X.values())
+                    ex=ways(E,X)
+                    t=X.pop('diffuse',0);tex.update(X.values());tex.update([ex['relief']] if 'relief' in ex else [])
                 o=len(blob);blob+=p.tobytes()+n.tobytes()+np.nan_to_num(UV[u]).tobytes()+inv.reshape(-1).astype('<u4').tobytes()
-                ex={k_:round(float(E.get(n_) or 0),4) for k_,n_ in(('gloss2','ZosGlossiness2'),('edge2','ZosFresnel2'),('glow2','ZosGlow2')) if E.get(n_)}
+                ex|={k_:round(float(E.get(n_) or 0),4) for k_,n_ in(('gloss2','ZosGlossiness2'),('edge2','ZosFresnel2'),('glow2','ZosGlow2')) if E.get(n_)}
                 S.append(dict(mesh=me['Name'],off=o,nv=len(u),ni=c,tex=int(t),alpha=alpha,two=two,fine=len(fine),**{k_:X[k_] for k_ in('normal','specular','detail','diffuse2') if k_ in X},**ex));fine+=shade(v,u,n);tex.add(int(t))
         models.append(dict(id=int(mi),surfaces=S))
     return models,blob,fine,miss,names

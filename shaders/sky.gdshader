@@ -20,7 +20,7 @@ void sky() {
 	c += texture(stars, top * 0.6).rgb * night * smoothstep(0.0, 0.2, d.y);
 	c += disc.rgb * 6.0 * pow(max(dot(d, eso_sun_dir), 0.0), exp(5.0 + 5.0 * disc.a) * 1.5) + disc.rgb * 0.5 * pow(max(dot(d, eso_sun_dir), 0.0), exp(5.0 * disc.a) * 1.5);
 	if (!AT_CUBEMAP_PASS) {
-		vec4 h = texture(high, top * 0.35 + TIME * vec2(0.0025, -0.002)); h.a *= smoothstep(0.02, 0.3, d.y); c = over(c, h, high_c);
+		vec4 h = texture(high, top * 0.35 + TIME * vec2(0.0025, -0.002)); h.a *= smoothstep(0.2, 0.55, d.y); c = over(c, h, high_c);
 		vec2 a = band(d, TIME * 0.0004), b = band(d, -TIME * 0.0004); vec4 f = textureLod(far1, a, 0.0); f.a *= inside(a.y); c = over(c, f, far1_c); f = textureLod(far2, b, 0.0); f.a *= inside(b.y); c = over(c, f, far2_c);
 	}
 	float h = smoothstep(0.0, 1.0, clamp((eso_fog_range.z - d.y) / (eso_fog_range.z - eso_fog_range.w), 0.0, 1.0));

@@ -280,6 +280,11 @@ maps the walkable ground for it, and `--where=1` shows who ended up on the wrong
 
 The world is lit the way the real game lights it, in shaders of our own (`shaders/light.gdshaderinc` has the formulas). `tools/export_world.py` brings over, from your own installation, each model's surface-detail, shine and two-layer blending pictures, its true normals and corner colours, the painted ground tint, and skies: sun, sky, fog and cloud colours for day, dusk and night plus the reflection picture.
 
+Also in shaders of our own, each after what the real one does: banks of mist and low cloud (two running pictures on a bent sheet, thin at the rims and near solid things), pictures that run or glow by the hour,
+small bumps on top of a model's own, soft edges where see-through things meet solid ones, shafts of sunlight (`rays.gdshader`) and the last sharpening (`crisp.gdshader`). How strong the shafts are, and the blur of what is far
+away on the character screens, are our own values. Worlds exported before this: `tools/refresh_looks.py CACHE/WORLD ...` adds what is new without exporting them again. Not done yet: reflections of the scene in water,
+colour grading, distortion and the glass-like effect materials.
+
 - A game day lasts 20955 seconds, like the real one. `--hour=12` holds the clock.
 - Our own choices, not the game's: the sun's path, how the clouds are laid over the sky, the ripples on the water, and extra general light in caves until lamps are lights.
 - Colours are shown as they are, without a film curve, and haze adds its light and hides only the share ESO names: both checked against players' pictures.

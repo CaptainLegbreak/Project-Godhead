@@ -51,7 +51,7 @@ func _move(n: String) -> void:
 	while places.size() > 4: var old: String = places.keys()[0]; places[old].all.queue_free(); places.erase(old)  # the last four stay in memory
 	var q: Dictionary = places[n]; room = q.room; heaven = q.heaven; lamps = q.lamps; grass = q.grass; spot = q.spot; if body: body.position = spot.origin
 func _stage() -> void:
-	cam.fov = 43.3; add_child(cam); cam.make_current(); var set := ConfigFile.new(); if set.load("user://front.cfg") == OK: scene = set.get_value("front", "scene", "now")
+	cam.fov = 43.3; EsoSky.lens(cam); add_child(cam); cam.make_current(); var set := ConfigFile.new(); if set.load("user://front.cfg") == OK: scene = set.get_value("front", "scene", "now")
 	if scene == "random": var all := SCENES.map(func(q): return q[0]).filter(_have); if all: dice = all.pick_random()
 	if FileAccess.file_exists(cache + "/stage/world.json"): _move("" if scene == "alliance" else _wanted("")); return
 	var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color("07080a"); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("8792a8"); e.ambient_light_energy = 0.55; e.tonemap_mode = Environment.TONE_MAPPER_FILMIC

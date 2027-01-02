@@ -2,7 +2,6 @@
 // clock where it is, how big and in what colour. scripts/fires.gd puts one quad for each of them, with its number in INSTANCE_CUSTOM.x.
 // ESO's: rate, life, speed, pull, drag, sizes, colours, brightness, pictures. Ours: how the air stirs sparks (ESO names only how strongly).
 #include "res://shaders/light.gdshaderinc"
-global uniform vec3 eso_sun;       // the sun's colour, strength included
 uniform sampler2D pic : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec2 life; uniform float every; uniform float many; uniform vec2 speed; uniform float drag; uniform float rise; uniform int shape; uniform vec3 room; uniform mat3 turn; uniform vec3 up;
 uniform vec3 most; uniform vec3 least; uniform float middle; uniform vec2 wide; uniform vec4 c0; uniform vec4 c1; uniform vec4 c2; uniform vec4 c3; uniform vec2 when; uniform vec4 hue; uniform float bright; uniform vec2 lit; // how much of its light comes from around it and from the sun; the rest is its own

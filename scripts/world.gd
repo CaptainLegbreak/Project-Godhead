@@ -177,12 +177,21 @@ func _material(s: Dictionary) -> ShaderMaterial:
 	set_to.call("bumps", "normal", "NORMALS"); set_to.call("shiny", "specular", "GLOSS")
 	if s.get("detail") and s.get("diffuse2") and _texture(int(s.detail)) and _texture(int(s.diffuse2)):
 		on.append("LAYER"); m.set_shader_parameter("mask", _texture(int(s.detail))); m.set_shader_parameter("second", _texture(int(s.diffuse2))); m.set_shader_parameter("second_look", Vector3(s.get("gloss2", 0.0), s.get("edge2", 0.0), s.get("glow2", 0.0)))
+	elif s.get("relief") and _texture(int(s.relief)):
+		on.append("RELIEF"); m.set_shader_parameter("finer", _texture(int(s.relief)))
+		if s.get("diffuse2") and _texture(int(s.diffuse2)): m.set_shader_parameter("second", _texture(int(s.diffuse2))); m.set_shader_parameter("has_second", 1.0)
+	if s.get("roll"): on.append("ROLL"); m.set_shader_parameter("roll", Vector4(s.roll[0], s.roll[1], s.roll[2], s.roll[3]))
+	if s.get("glows"): m.set_shader_parameter("glows", Vector3(s.glows[0], s.glows[1], s.glows[2]))
+	if s.get("shine"): m.set_shader_parameter("shine_", float(s.shine))  # ours, where ESO has an effect not read yet
+	if int(s.get("kind", 0)) == 2:
+		on.append("MIST"); if not on.has("ROLL"): on.append("ROLL")
+	elif s.get("soft") and (fx or int(s.alpha) == 4): on.append("SOFT"); m.set_shader_parameter("soft", float(s.soft))
 	# ESO's ways to use a picture's see-through part: 1 not at all, 2 and 5 soft edges on something solid, 3 cut out, 4 all see-through (webs, fog, falling water)
 	if fx or int(s.alpha) in [2, 4, 5]: on.append("BLEND"); modes.append("blend_mix" if fx or int(s.alpha) == 4 else "depth_prepass_alpha")
 	elif int(s.alpha) == 3: on.append("CUT 0.4")
 	if int(s.two) or fx: modes.append("cull_disabled")
 	m.shader = shader(on, ", ".join(modes)); m.set_shader_parameter("base", _texture(int(s.tex)))
-	if fx: m.set_shader_parameter("fade", 0.6)
+	if fx and not s.has("kind"): m.set_shader_parameter("fade", 0.6)
 	return m
 
 ## ESO's light fittings carry LSB in their names. The colours and reach here are our own.
