@@ -1,10 +1,12 @@
 class_name Player extends CharacterBody3D
 var cam: Camera3D; var arm: SpringArm3D; var pivot := Node3D.new(); var body := MeshInstance3D.new()
-var yaw := 0.0; var pitch := -0.2; var fly := false; var hp := 100.0; var max_hp := 100.0; var max_st := 100.0; var clothes := {}; var wields = null; var swing := 0.0; var safe := Vector3.ZERO; var firm := Vector3.INF; var falling := 0.0; var arms: Arms; var armed := 0.0; var pending := -1.0; signal attacked; signal missed(heavy: bool); signal acted(kind: int); var sea := 100.0; var world: GameWorld; var skin3d: Node3D; var anim: AnimationPlayer; var shown := ""; var look := {}; var crouch := false; var block := false; var held := false; var auto_block := false; var hunted := false  # online, the server owns health and death
+var yaw := 0.0; var pitch := -0.2; var fly := false; var hp := 100.0; var max_hp := 100.0; var max_st := 100.0; var clothes := {}; var wields = null; var swing := 0.0; var safe := Vector3.ZERO; var firm := Vector3.INF; var falling := 0.0; var arms: Arms; var armed := 0.0; var pending := -1.0; signal attacked; signal missed(heavy: bool); signal acted(kind: int); signal fell(share: int); var sea := 100.0; var world: GameWorld; var skin3d: Node3D; var anim: AnimationPlayer; var shown := ""; var look := {}; var crouch := false; var block := false; var held := false; var auto_block := false; var hunted := false  # online, the server owns health and death
 # The program's own numbers, in metres and seconds: run, sprint, walk, the most one makes going backwards; in the water 0.6 of that, wading deeper than 0.75 it is 0.75.
 const RUN := 6.706; const SPRINT := 10.06; const WALK := 2.012; const BACKWARDS := 4.359; const SWIM := 0.6; const WADE := 0.75
 const JUMP := 5.8; const PULL := 14.6; const FASTEST := 56.0; const STEEP := 54.0  ## take-off, gravity, the fastest fall, the steepest slope one can walk, in degrees
+const Options := preload("res://scripts/options.gd"); const TURN := Vector2(0.002, 0.0015)  ## how far one count of the mouse turns the view, in radians, before the look speeds of the settings
 const THICK := 0.3; const TALL := 1.9  ## the body: how far it reaches to each side, how high it is
+const HARD := 14.0  ## who comes down faster than this is hurt. How badly the program works out by itself and tells the server: the share of FASTEST, or by the height, whichever is less
 const SNEAK := 4.0  ## how much sneaking slows one is the server's business
 const ROLL := 34.0; const HINT := 0.15  ## stamina for a dodge; before that a press may still be a tap
 const NEAREST := 2.0  ## The camera as in ESO: 2 to 10 metres behind, 2.5 at first, half a metre for a notch of the wheel; nearer than 2 is through one's own eyes. It sees 50 degrees high
@@ -17,9 +19,10 @@ func _beside() -> void:
 		elif z > was[0]: q = Vector2(was[1], was[2]).lerp(Vector2(n[1], n[2]), (z - was[0]) / (n[0] - was[0])); break
 		else: break
 		was = n
-	if z >= NEAREST:  # a wall close by
-		var side := pivot.global_basis.x; var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pivot.global_position, pivot.global_position + side * (q.x + 0.25), 1, [get_rid()]))
-		if h: q.x = maxf(0, pivot.global_position.distance_to(h.position) - 0.25)
+	if z >= NEAREST:
+		q = Vector2(q.x * Options.v.shoulder + Options.v.aside, q.y + Options.v.higher); var s := signf(q.x)  # as the settings say; then a wall close by
+		var side := pivot.global_basis.x; var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pivot.global_position, pivot.global_position + side * (q.x + s * 0.25), 1, [get_rid()]))
+		if h: q.x = s * maxf(0, pivot.global_position.distance_to(h.position) - 0.25)
 	arm.position = arm.position.lerp(Vector3(q.x, q.y, 0), 0.3)
 var full := 0.95  ## seconds until a heavy attack is ready, which depends on the weapon
 var mana := 100.0; var max_mg := 100.0; var ult := 0.0; var ward := 0.0; var haste := 1.0; var casting := 0.0; var spell := ""; var going := {}; var skills: Skills
@@ -36,7 +39,19 @@ func regard(v: Dictionary) -> void:
 	if v and not view: mix = 0.0
 	if v: view = v
 	elif view: view = {}
+var moved := Vector2.ZERO; var moved_was := Vector2.ZERO  ## what the mouse did since the last picture, and before it
+func eyes() -> bool: return arm.spring_length < NEAREST
+func through_eyes() -> void:
+	if arm.spring_length > 0: outside = arm.spring_length; arm.spring_length = 0.0
+	else: arm.spring_length = outside
+func _look_about() -> void:
+	var o := Options.v; var m := (moved + moved_was) / 2 if o.smooth else moved; moved_was = moved; moved = Vector2.ZERO; cam.fov = o.first_view if eyes() else o.third_view
+	if m == Vector2.ZERO: return
+	m *= TURN * (Vector2(o.first_x, o.first_y) if eyes() else Vector2(o.third_x, o.third_y)) * Vector2(-1 if o.invert_x else 1, -1 if o.invert_y else 1)
+	yaw -= m.x; pitch = clampf(pitch - m.y, -1.4923, 1.3352); if hp > 0: pivot.rotation = Vector3(pitch, yaw, 0)
 func _process(dt: float) -> void:
+	_look_about()
+	if arm.spring_length >= NEAREST: Options.v.distance = arm.spring_length
 	mix = move_toward(mix, 1.0 if view else 0.0, dt * 4)
 	if mix == 0:
 		if lens.current: cam.make_current()
@@ -58,17 +73,18 @@ func _placed() -> Transform3D:
 		if room > most + 0.02: most = room; best = Transform3D(b, spot.lerp(to, room))
 	return best
 var auto_move := Vector3.ZERO; var auto_run := false; var hop := false; var tap := {}  # auto_*: for tests
+func _exit_tree() -> void: Options.save()
 func _ready() -> void:
 	collision_mask = 3  # 1 = solid world, 2 = invisible boundaries (the camera ignores those)
 	var cs := CollisionShape3D.new(); var c := CapsuleShape3D.new(); c.radius = THICK; c.height = TALL; cs.shape = c; cs.position.y = TALL / 2; add_child(cs)
 	var m := CapsuleMesh.new(); m.radius = 0.35; m.height = 1.8; body.mesh = m; body.position.y = 0.9
 	var mt := StandardMaterial3D.new(); mt.albedo_color = Color("6b4fa0"); body.material_override = mt; add_child(body)
-	pivot.position.y = 1.7; add_child(pivot); arm = SpringArm3D.new(); arm.spring_length = NEAREST + 0.5; arm.add_excluded_object(get_rid()); pivot.add_child(arm)
-	cam = Camera3D.new(); cam.far = 3000; cam.fov = 50; arm.add_child(cam); lens.top_level = true; lens.far = 3000; lens.cull_mask = 0xFFFFF & ~2; lens.attributes = CameraAttributesPractical.new(); add_child(lens); floor_max_angle = deg_to_rad(STEEP); floor_snap_length = 0.5
+	pivot.position.y = 1.7; add_child(pivot); arm = SpringArm3D.new(); arm.spring_length = Options.v.distance; arm.add_excluded_object(get_rid()); pivot.add_child(arm)
+	cam = Camera3D.new(); cam.far = 3000; arm.add_child(cam); lens.top_level = true; lens.far = 3000; lens.cull_mask = 0xFFFFF & ~2; lens.attributes = CameraAttributesPractical.new(); add_child(lens); floor_max_angle = deg_to_rad(STEEP); floor_snap_length = 0.5
 func _unhandled_input(e: InputEvent) -> void:
 	if view: return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= e.relative.x * 0.003; pitch = clampf(pitch - e.relative.y * 0.003, -1.4923, 1.3352)
+		moved += e.screen_relative
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_XBUTTON1: onward = not onward
 	elif e is InputEventMouseButton and e.pressed:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP: arm.spring_length = 0.0 if arm.spring_length <= NEAREST else maxf(NEAREST, arm.spring_length - 0.5)
@@ -80,15 +96,16 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.keycode == KEY_ESCAPE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif e.keycode == KEY_F9: fly = not fly  # ours, for looking around
 		elif e.keycode == KEY_CTRL: crouch = not crouch
-		elif e.keycode == KEY_V:
-			if arm.spring_length > 0: outside = arm.spring_length; arm.spring_length = 0.0
-			else: arm.spring_length = outside
+		elif e.keycode == KEY_V: through_eyes()
 		elif e.keycode == KEY_NUMLOCK: onward = not onward
 		elif e.physical_keycode == KEY_END: stroll = not stroll
 		elif e.physical_keycode in ROLL_KEYS:  # twice the same direction quickly
 			var now := Time.get_ticks_msec(); if now - tap.get(e.physical_keycode, -9999) < 185: roll(_wish()); tap.clear()
 			else: tap = {e.physical_keycode: now}
 		elif e.keycode == KEY_Z and arms: arms.ready_up(not arms.drawn); armed = 8.0 if arms.drawn else 0.0
+var top := 0.0  ## how high one was since leaving the ground
+## For the others to see: 1 jumping, 2 in the air, 3 falling, 4 swimming.
+func pose() -> int: return 4 if afloat else 1 if shown.begins_with("JumpUp") else 2 if shown.begins_with("InAir") else 3 if shown.begins_with("Falling") else 0
 ## Which way the keys say, as one sees it: to the right, and back. The keys are the ones ESO starts with.
 func _keys() -> Vector3:
 	var k := func(a, b): return float(Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b))
@@ -96,7 +113,7 @@ func _keys() -> Vector3:
 	if back or fwd: onward = false
 	return Vector3(k.call(KEY_D, KEY_RIGHT) - k.call(KEY_A, KEY_LEFT), 0, back - (1.0 if onward else fwd))
 func _wish() -> Vector3: return Basis(Vector3.UP, yaw) * _keys()
-var low := 0.0  ## how far the camera goes down with one who sneaks: half a metre in ESO
+var low := 0.0  ## how far the camera goes down: half a metre with one who sneaks, 15 cm with one who is off the ground
 var onward := false; var stroll := false; var outside := 3.0  ## running on by itself; walking; how far behind one the camera was before looking out of one's own eyes
 var air := 0.0; var jumped := false; var landing := 0.0; var land := ""; var down := 0.0  ## how long off the ground and why; then the landing: how long it still takes, which one, how fast one came down
 ## How one moves that way: the clip for it, and how far the body turns besides. One always looks where the camera does; ESO has steps for forwards, sideways, backwards and, running, for what lies between.
@@ -198,7 +215,7 @@ var held_up := 0.0  ## seconds of getting nowhere
 var afloat := false; var stroke := 0.0; var wished := 0.0; var stepping := 0.0; var rise := 0.0  ## time left on the way over an edge; how far the picture is still behind the body
 const KNEE := 0.55
 func _stairs(dt: float) -> void:
-	rise = move_toward(rise, 0, dt * maxf(1.5, absf(rise) * 14)); low = move_toward(low, -0.5 if crouch else 0.0, dt * 2.0); pivot.position.y = 1.7 + low + rise; body.position.y = 0.9 + rise; if skin3d: skin3d.position.y = rise
+	rise = move_toward(rise, 0, dt * maxf(1.5, absf(rise) * 14)); low = move_toward(low, -0.5 if crouch else -0.15 if air > 0.12 and not afloat else 0.0, dt * 2.0); pivot.position.y = 1.7 + low + rise; body.position.y = 0.9 + rise; if skin3d: skin3d.position.y = rise
 	var sp := get_world_3d().direct_space_state; var go := Vector3(velocity.x, 0, velocity.z); stepping -= dt
 	if stepping > 0:
 		velocity.y = 0; var under := sp.intersect_ray(PhysicsRayQueryParameters3D.create(position + Vector3.UP * 0.3, position + Vector3.DOWN * 0.06, collision_mask, [get_rid()])); if under: stepping = 0
@@ -289,9 +306,10 @@ func _physics_process(dt: float) -> void:
 	# steps, landing
 	var solid := is_on_floor() and not fly; landing -= dt
 	if solid or fly or afloat or stepping > 0:
-		if solid and air > 0.2: land = "FallLand" if down > 14.0 else "LandingRun" if wished > 1 else "Landing"; landing = {"FallLand": 1.2, "LandingRun": 0.4}.get(land, 0.7)
-		air = 0.0; down = 0.0; if not solid or velocity.y <= 0: jumped = false
-	else: air += dt; down = maxf(down, -velocity.y)
+		if solid and down > HARD and not fly and hp > 0: fell.emit(clampi(int(100 * minf(down / FASTEST, (maxf(top - position.y, 0) + 14) / 80)), 0, 100))
+		if solid and air > 0.2: land = "FallLand" if down > HARD else "LandingRun" if wished > 1 else "Landing"; landing = {"FallLand": 1.2, "LandingRun": 0.4}.get(land, 0.7)
+		air = 0.0; down = 0.0; top = position.y; if not solid or velocity.y <= 0: jumped = false
+	else: air += dt; down = maxf(down, -velocity.y); top = maxf(top, position.y)
 	if solid and falling > 0.3 and world: Sound.at(self, "land_" + world.feel(position), 0.0, minf(falling * 6 - 4, 6))
 	if skin3d and world: Sound.feet(self, skin3d.get_node("Skeleton3D"), "" if wished < 0.8 or not (solid or stepping > 0) or rolling > 0 else "creep" if crouch else "sprint" if sprinting else "walk" if block else "run", world)
 	if world and not fly and world.wet(position, 1.2):
@@ -299,4 +317,4 @@ func _physics_process(dt: float) -> void:
 	# falling out of the world: back to the last solid ground
 	falling = 0.0 if fly or is_on_floor() or world and world.wet(position, 0.6) else falling + dt  # who swims does not fall
 	if not fly and is_on_floor(): firm = position
-	elif falling > 4: falling = 0; velocity = Vector3.ZERO; position = (firm if firm.is_finite() else safe) + Vector3.UP * 0.5
+	elif falling > 4: falling = 0; down = 0; velocity = Vector3.ZERO; position = (firm if firm.is_finite() else safe) + Vector3.UP * 0.5

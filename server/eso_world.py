@@ -35,6 +35,7 @@ class Arena(eso_skills.Casting):
     """One loaded world: its creatures, and the players standing in it."""
     MAX_HP, REGEN, REGEN_DELAY, DOWN = 100.0, 1.0, 5.0, 4.0      # health per second in a fight as in ESO (309 of 16000 every 2 s)
     COOLDOWN = 0.5
+    HARD = 25       # out of 100: ESO's program reports nothing softer, 14 metres a second of at most 56
     # A light attack with a sword has strength 0.05 in ESO's records; everything else is in proportion to that.
     UNIT, LIGHT, SPREAD, MEND = 360.0, 0.05, 0.2, 136.0      # hit points a strength of 1 takes from a foe (ours) and gives back to a player (ESO's)
     BARE_HAND = {'light': 0.05, 'heavy': 2.67, 'charge': 0.75, 'range': 0, 'type': 'physical', 'back': 'st'}
@@ -63,7 +64,7 @@ class Arena(eso_skills.Casting):
     def join(self, cid, pos, name='', before=None, now=0.0, body=None):
         """body: see eso_growth.body. before: this character's record from when it last left a world."""
         p = self.players[cid] = {'id': cid, 'name': name, 'pos': tuple(pos), 'hp': self.MAX_HP, 'hurt': 0.0, 'life': 0,
-                             'back': None, 'swing': 0.0, 'stance': 0, 'held': 0.0, 'free': 0.0,
+                             'back': None, 'swing': 0.0, 'stance': 0, 'way': 0, 'pose': 0, 'held': 0.0, 'free': 0.0,
                              'st': self.MAX_ST, 'rolled': -99.0, 'rolls': 0, 'charge': None, 'moved': -99.0,
                              'winded': False, 'act': 0, 'potion': -99.0, 'line': None,
                              'mg': self.MAX_ST, 'ult': 0.0, 'flow': -99.0, 'cast': -99.0, 'busy': -99.0, 'spell': 0, 'buffs': {}, 'extra': {},
@@ -182,6 +183,17 @@ class Arena(eso_skills.Casting):
             return False
         self._pay(p, self.BREAK_FREE)
         p['held'], p['free'] = 0.0, now + self.FREE
+        return True
+
+    def fall(self, cid, share, now):
+        """Came down hard. ESO's program works out a share from the speed and the height and tells its server, which decides what it costs;
+        here it costs that share of full health (ours). Neither guard nor ward helps."""
+        p = self.players[cid]
+        if p['back'] is not None or share < self.HARD:
+            return False
+        p['hp'], p['hurt'] = max(0.0, p['hp'] - p['body']['hp'] * min(share, 100) / 100), now
+        if p['hp'] <= 0:
+            p['back'] = now + self.DOWN
         return True
 
     def stance(self, cid, flags, now):
@@ -921,21 +933,28 @@ class World:
             arena, cid = self._in(session)
             arena.stance(cid, flags & 31, time.monotonic())
 
-    def act(self, session, kind):
-        """1 = roll, 2 = break free. Returns whether it worked."""
+    def act(self, session, kind, share=0):
+        """1 = roll, 2 = break free, 3 = fell, with how hard out of 100. Returns whether it worked."""
         with self.lock:
             arena, cid = self._in(session)
-            if kind not in (1, 2):
+            if kind not in (1, 2, 3):
                 raise WorldError('unknown action')
+            if kind == 3:
+                done = arena.fall(cid, share, time.monotonic())
+                self._settle(arena)
+                return done
             return (arena.roll if kind == 1 else arena.break_free)(cid, time.monotonic())
 
-    def state(self, session):
-        """(own record, [(id, name, position, flags, blows, looks, skill cast last or 0, face)], creatures, patches of ground,
+    def state(self, session, way=None, pose=0):
+        """way: where the one who asks looks, in thousandths of a radian; pose: 1 to 3 in the air, 4 swimming.
+        (own record, [(id, name, position, flags, blows, looks, skill cast last or 0, way, pose, face)], creatures, patches of ground,
         pets [(id, look, name, owner, health)]) for the session's world.
         flags: 1 down, 2 crouched, 4 blocking, 8 weapon out, 16 sprinting, 32 charging, 64 rolling, 128 fishing.
         blows: a count that goes up with each one, plus 64 for a heavy attack or 128 for a bash."""
         with self.lock:
             arena, cid = self._in(session)
+            if way is not None:
+                arena.players[cid]['way'], arena.players[cid]['pose'] = way, pose
             me = dict(arena.players[cid], news=self.quests.open(cid)['news'], things=(arena.chests.seq + arena.finds.seq + len(self.known.open(cid))) % 256)
             now = time.monotonic()
             me['flags'] = (int(now < me['held'])
@@ -948,7 +967,7 @@ class World:
             return (me,
                     [(i, p['name'], p['pos'], int(p['back'] is not None) | arena.showing(p) << 1
                       | int(now < p['rolled'] + arena.ROLL_TIME) << 6 | int(p['line'] is not None) << 7, p['act'],
-                      p.get('look', (0, 0)) + p['body']['looks'], p['spell'], p.get('face', ''))
+                      p.get('look', (0, 0)) + p['body']['looks'], p['spell'], p['way'], p['pose'], p.get('face', ''))
                      for i, p in sorted(arena.players.items())],
                     [(c.id, int(c.x), int(c.y), int(c.z), int(c.yaw * 1000), int(c.hp),
                       c.state | (eso_creatures.OFF_BALANCE if now < c.off and c.state != eso_creatures.DEAD else 0)

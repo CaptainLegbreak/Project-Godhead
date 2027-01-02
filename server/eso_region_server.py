@@ -35,7 +35,7 @@ LOCAL_STRIKE = 0x7005       # hit one creature
 LOCAL_STANCE = 0x7006       # 1 = crouched, 2 = blocking, 4 = weapon out, 8 = sprinting, 16 = charging a heavy attack
 LOCAL_TALK = 0x7007         # speak to somebody near, or agree to what they said
 LOCAL_JOURNAL = 0x7008      # gold, skills, quests, and news since the last look
-LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free
+LOCAL_ACT = 0x7009          # 1 = dodge roll, 2 = break free, 3 = fell, and how hard out of 100
 LOCAL_THINGS = 0x700A       # chests and traders of this world
 LOCAL_DEED = 0x700B         # loot, pick a lock, drink, trade: see DEEDS
 DEEDS = ('', 'loot', 'pick', 'opened', 'broke', 'force', 'leave', 'use', 'sell', 'buy', 'touch', 'door', 'find', 'wear', 'strip', 'grow', 'cast', 'reel', 'catch', 'learn', 'slot', 'skill', 'pay', 'flee', 'eye', 'pocket', 'shrine', 'place', 'back')
@@ -132,7 +132,10 @@ def on_world(session, msg):
 @registry.handler(LOCAL_STATE, 'local_state')
 def on_state(session, msg):
     try:
-        me, players, creatures, fields, pets = session.context['world'].state(session)
+        if len(msg.payload) not in (0, 3):
+            raise eso_world.WorldError('state takes nothing, or a direction and a pose')
+        look = struct.unpack('>hB', msg.payload) if msg.payload else ()
+        me, players, creatures, fields, pets = session.context['world'].state(session, *look)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_STATE, e)
     w = eso_protocol.ByteWriter().u8(1).u16(round(me['hp'])).u8(me['life']).u8(me['flags']).u8(me['news']).u8(int(me['st'])).u8(me['things'])
@@ -140,10 +143,10 @@ def on_state(session, msg):
     w.u16(me['law'][0]).u32(me['law'][1]).u16(me['law'][2]).u8(me['law'][3])
     w.buf += struct.pack('>iii', *me['pos'])
     w.u16(len(players))
-    for cid, name, pos, flags, blows, look, spell, face in players:
+    for cid, name, pos, flags, blows, look, spell, way, pose, face in players:
         w.u64(cid)
         eso_transport.write_str(w, name)
-        w.buf += struct.pack('>iiiBBBB9HI', *pos, flags, blows, *look, spell)
+        w.buf += struct.pack('>iiiBBBB9HIhB', *pos, flags, blows, *look, spell, way, pose)
         eso_transport.write_str(w, face)
     w.u16(len(creatures))
     for c in creatures:
@@ -187,9 +190,9 @@ def on_stance(session, msg):
 @registry.handler(LOCAL_ACT, 'local_act')
 def on_act(session, msg):
     try:
-        if len(msg.payload) != 1:
-            raise eso_world.WorldError('act needs one byte')
-        done = session.context['world'].act(session, msg.payload[0])
+        if len(msg.payload) not in (1, 2):
+            raise eso_world.WorldError('act needs one byte, or two for a fall')
+        done = session.context['world'].act(session, *msg.payload)
     except eso_world.WorldError as e:
         return _refuse(session, msg, LOCAL_ACT, e)
     session.send(msg.stream_id, LOCAL_ACT, bytes([1, int(done)]))

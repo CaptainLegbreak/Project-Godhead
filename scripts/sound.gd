@@ -2,7 +2,7 @@ class_name Sound extends Node
 ## ESO's own sounds. content/sounds.json says which of its names is heard when; tools/export_sounds.py brought the files and
 ## tools/sound_rules.py how loud ESO plays each and how it fades with distance. Of a sound made of layers only one is heard here, so all are WHOLE decibels louder (ours).
 ## Without those rules (an older cache): LEVEL and REACH, which are ours. Music and speech are not here.
-const WHOLE := 6.0
+const WHOLE := 6.0; const Options := preload("res://scripts/options.gd")
 const LEVEL := {"run": -17, "sprint": -14, "walk": -21, "creep": -28, "land": -12, "fall": -8, "swing": -11, "hit": -6, "guard": -5, "draw": -13, "away": -15, "ui": -12, "air": -9, "wear": -12, "person": -7, "fire": -14, "shard": -14, "spikes": -5, "take": -14, "shoot": -7, "roll": -13, "drink": -10}
 const REACH := {"run": 18.0, "sprint": 22.0, "walk": 14.0, "creep": 6.0, "land": 20.0, "fire": 14.0, "shard": 22.0}
 ## Whose voice each kind of creature has; everybody else is a person.
@@ -11,17 +11,16 @@ static var book := {}; static var dir := ""; static var streams := {}; static va
 static func start(cache: String, under: Node) -> void:
 	if not FileAccess.file_exists(cache + "/sounds.json"): return
 	if book.is_empty(): dir = cache; book = JSON.parse_string(FileAccess.get_file_as_string(cache + "/sounds.json")); for k in book.loops: loops[k] = true
-	var c := ConfigFile.new(); if c.load("user://sound.cfg") == OK: loudness(c.get_value("sound", "all", 1.0))
+	Options.hear()
 	here = Sound.new(); under.add_child(here)
 ## For tests, --hear=FILE.wav: what comes out of the speakers, and how often each sound was wanted.
 static var tape: AudioEffectRecord
 static func record() -> void: tape = AudioEffectRecord.new(); AudioServer.add_bus_effect(0, tape); tape.set_recording_active(true)
 static func save(to: String) -> void: tape.set_recording_active(false); var w := tape.get_recording(); if w: w.save_to_wav(to)
-static func loudness(v := -1.0) -> float:
-	if v >= 0:
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.0001))); AudioServer.set_bus_mute(0, v <= 0)
-		var c := ConfigFile.new(); c.set_value("sound", "all", v); c.save("user://sound.cfg")
-	return 0.0 if AudioServer.is_bus_mute(0) else db_to_linear(AudioServer.get_bus_volume_db(0))
+## Another window is in front: ESO falls silent then, unless the settings say otherwise.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not Options.v.background: AudioServer.set_bus_mute(0, true)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN: Options.hear()
 static func _stream(key: String, round_ := false) -> AudioStream:
 	var v: Array = book.files.get(key, []) if book else []
 	if v.is_empty(): return null
@@ -68,7 +67,7 @@ static func at(host: Node3D, key: String, secs := 0.0, more := 0.0) -> AudioStre
 	if line: far = line[-1][0]
 	if cam and cam.global_position.distance_to(host.global_position) > far + (0.0 if line else 5.0): return null
 	var round_ := loops.has(key); var s := _stream(key, round_); if s == null: return null
-	var p := AudioStreamPlayer3D.new(); p.stream = s; p.max_db = 0; p.unit_size = 7.0; p.max_distance = far; _place(p, key, _db(key) + more); p.pitch_scale = 1.0 if round_ else randf_range(0.96, 1.04); host.add_child(p); p.position = Vector3.UP
+	var p := AudioStreamPlayer3D.new(); p.stream = s; p.max_db = 0; p.unit_size = 7.0; p.max_distance = far; _place(p, key, _db(key) + more); p.bus = "Steps" if key.get_slice("_", 0) in ["run", "walk", "sprint", "creep"] else "Ambient" if key.begins_with("air") else "Effects"; p.pitch_scale = 1.0 if round_ else randf_range(0.96, 1.04); host.add_child(p); p.position = Vector3.UP
 	if cam and p.has_meta("line"): _far(p, cam)
 	p.play(); p.finished.connect(p.queue_free)
 	if round_: _fade(p, maxf(secs, 0.3))
@@ -79,7 +78,7 @@ static func _fade(p: Node, secs: float) -> void:
 ## A sound of the windows and messages, the same everywhere.
 static func ui(what: String) -> void:
 	if not is_instance_valid(here) or not has("ui_" + what) and not has(what): return
-	var key := "ui_" + what if has("ui_" + what) else what; var p := AudioStreamPlayer.new(); p.stream = _stream(key); p.volume_db = _db(key); here.add_child(p); p.finished.connect(p.queue_free); p.play()
+	var key := "ui_" + what if has("ui_" + what) else what; var p := AudioStreamPlayer.new(); p.stream = _stream(key); p.volume_db = _db(key); p.bus = "Interface"; here.add_child(p); p.finished.connect(p.queue_free); p.play()
 static func voice(c: Creature, what: String, more := 0.0) -> void:
 	var k: String = KIN.get(c.kin, "" if not c.info.has("texpng") else "person_" + str(c.info.get("sex", "M")).to_lower()); if k == "": return
 	var now := Time.get_ticks_msec(); if what != "death" and now < c.get_meta("spoke", 0): return
@@ -105,7 +104,7 @@ func around(p: Vector3, inside_: bool, world: GameWorld, extra: Array, dt: float
 		for b in beds: var t := b.create_tween(); t.tween_property(b, "volume_db", -60.0, 2.5); t.tween_callback(b.queue_free)
 		beds.clear(); var s := _stream(air, true)
 		for i in 2 if s else 0:  # two of them over each other, so that a lull in one is not silence
-			var b := AudioStreamPlayer.new(); b.stream = _stream(air, true) if i else s; b.volume_db = -50; add_child(b); b.play(randf() * b.stream.get_length()); beds.append(b); b.create_tween().tween_property(b, "volume_db", _db(air), 2.5)
+			var b := AudioStreamPlayer.new(); b.stream = _stream(air, true) if i else s; b.volume_db = -50; b.bus = "Ambient"; add_child(b); b.play(randf() * b.stream.get_length()); beds.append(b); b.create_tween().tween_property(b, "volume_db", _db(air), 2.5)
 	chirp -= dt
 	if chirp <= 0:
 		chirp = randf_range(9, 30)
@@ -118,5 +117,5 @@ func around(p: Vector3, inside_: bool, world: GameWorld, extra: Array, dt: float
 	for e in all.slice(0, 5):
 		keep[e[0]] = true
 		if not hums.has(e[0]) and has(e[1]):
-			var q := AudioStreamPlayer3D.new(); q.stream = _stream(e[1], true); q.unit_size = 4.0; q.max_distance = reach(e[1]); _place(q, e[1], _db(e[1])); world.add_child(q); q.global_position = e[0]; q.play(randf() * q.stream.get_length() if q.stream else 0.0); hums[e[0]] = q
+			var q := AudioStreamPlayer3D.new(); q.stream = _stream(e[1], true); q.unit_size = 4.0; q.max_distance = reach(e[1]); q.bus = "Ambient"; _place(q, e[1], _db(e[1])); world.add_child(q); q.global_position = e[0]; q.play(randf() * q.stream.get_length() if q.stream else 0.0); hums[e[0]] = q
 	for k in hums.keys(): if not keep.has(k): hums[k].queue_free(); hums.erase(k)

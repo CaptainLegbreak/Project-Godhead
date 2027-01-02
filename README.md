@@ -135,7 +135,7 @@ What one hears is ESO's (`scripts/sound.gd`): `content/sounds.json` says which o
 them into ogg (needs ffmpeg; move the `sounds.json` it leaves there up to `CACHE/`). `tools/surfaces.py TABLES LANG CACHE/139` writes what ground and
 models are made of, for the steps, and which weapon is a sword or an axe. Steps are heard when a foot of the picture comes down. Ours: how loud each
 kind is, how far it carries, which air belongs to snow and to caves, and which voice (a Nord's) people groan with. Not there: music, speech and the
-people's battle cries, which the game keeps in a compressed form of its own. The game menu (Esc) has the volume.
+people's battle cries, which the game keeps in a compressed form of its own. The game menu (Esc) has ESO's settings window with its Audio and Camera pages (`scripts/settings.gd`, `scripts/options.gd`).
 `--hear=FILE.wav` records what comes out and lists what was played.
 
 Cave mouths are holes in the ground: chunk 7 of a ground tile is a mask (16 bits per square), written to `holes.json` by `export_world.py`.
@@ -247,7 +247,9 @@ blended. Where people stand and what they say is ours; names and roles come from
 
 `content/kinds.json` sets how each type behaves: speeds, who helps whom, special moves. The server and the client both read it.
 Movement follows the program: jump 5.8 m/s, gravity 14.6, run 6.706, sprint 10.06, backwards at most 4.359, swimming 0.6 of that, wading 0.75, a body 0.3 m thick and 1.9 m high,
-slopes up to 54 degrees. One faces where the camera looks and steps forwards, sideways or back. `--moves=1 --offline=1` measures it. Other players still turn the way they walk.
+slopes up to 54 degrees. One faces where the camera looks and steps forwards, sideways or back. `--moves=1 --offline=1` measures it. Other players are shown the same way: each client sends where its player looks and whether they jump, fall or swim
+(`--moves=1 --watch=60` online shows oneself as the others see one). Who lands faster than 14 metres a second is hurt: ESO's program reports a share, the speed out of 56 or the height plus 14 out of 80,
+whichever is less; that this is the share of full health one loses is ours, since ESO's server decides it.
 The sky (`scripts/sky.gd`) runs by ESO's clock with its two moons and its weather: kinds and likelihoods per region, drawn beforehand for 30 days. Rain, snow, dust and lightning (`scripts/rain.gd`) move by the program's own rules; `--hour=13 --weather=3` shows one kind for a picture. A change takes 10 s (ours); wet ground, splashes and their sounds are missing.
 `tools/sound_rules.py CACHE/sounds.json content/sounds.json`, after `export_sounds.py`, reads how loud ESO plays each sound and how it fades with distance.
 The mount on the character screen: `tools/export_creature.py CACHE/creatures mount=78344,Idle=71010` (Sorrel Horse; who owns what is up to the server).
@@ -296,7 +298,7 @@ distortion and the glass-like effect materials.
 
 - A game day lasts 20955 seconds, like the real one. `--hour=12` holds the clock.
 - The sun's path is ESO's: a circle 65 degrees high at noon, 15 below the ground at midnight; full day while it is above 45 degrees, dusk and dawn between 30 and 5, full night from 10 below. Its light comes from higher up than the sun itself.
-- The camera is ESO's: 2 to 10 metres behind (2.5 at first), half a metre a notch, then through one's own eyes; 50 degrees high; beside the shoulder, the less the further back. Twice the same key within 185 ms is a dodge.
+- The camera is ESO's: 2 to 10 metres behind (2.5 at first), half a metre a notch, then through one's own eyes; 50 degrees high unless the settings say otherwise; one count of the mouse turns it 0.002 radians sideways and 0.0015 up, times the look speed (0.85 at first); beside the shoulder, the less the further back. Twice the same key within 185 ms is a dodge.
 - Our own choices, not the game's: how fast the clouds drift, the ripples on the water, and extra general light in caves until lamps are lights.
 - Colours are shown as they are, without a film curve, and haze adds its light and hides only the share ESO names: both checked against players' pictures.
 - ESO's simplest pictures (DXT1) can have holes, which Vulkan would paint black in Godot. `tools/cutouts.py FOLDER` gives them a real see-through part; the exporters do it themselves.

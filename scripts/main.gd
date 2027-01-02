@@ -93,7 +93,7 @@ func _ready() -> void:
 	net.status.connect(func(s): netmsg = s; print("net: ", s)); net.players.connect(_on_players)
 	net.creatures.connect(_on_creatures); net.state.connect(_on_state); net.pets.connect(_on_pets); net.lost.connect(_on_lost)
 	net.said.connect(_on_said); net.journal.connect(quests.show_journal); net.journal.connect(_phases); net.journal.connect(_grown); things.read.connect(read)
-	player.missed.connect(func(heavy): net.strike(0, heavy)); player.acted.connect(net.act)
+	player.missed.connect(func(heavy): net.strike(0, heavy)); player.acted.connect(net.act); player.fell.connect(net.fell)
 	net.entered.connect(func(p: Vector3): if p.length() > 1: player.position = p + Vector3.UP * 0.3; player.velocity = Vector3.ZERO)
 	if arg("offline") == "" and arg("shots") == "" and arg("walk") == "": net.join(arg("host", "127.0.0.1"), arg("account", "LocalPlayer"), arg("name", "Wanderer"), int(w))
 	if arg("nettest") != "": _nettest()
@@ -111,6 +111,7 @@ func _ready() -> void:
 	if arg("esoui") != "": _start_addons(d)
 	if arg("esoshot") != "": _esoshot(arg("esoshot"))
 	if arg("moves") != "": _moves()
+	if arg("watch") != "": _watch()
 	if arg("uishot") != "": _uishot(arg("uishot"))
 	if arg("loot") != "": _loot(arg("loot"))
 	if arg("walkable") != "": _bake_walk()
@@ -179,7 +180,7 @@ func _process(_d: float) -> void:
 	for s in spots:
 		var q := p.distance_to(Vector3(s.pos[0], s.pos[1], s.pos[2]))
 		if q < best: best = q; near = s.name
-	net.want = p; net.stance(int(player.crouch) | int(player.block or player.guard and player.winded) << 1 | int(player.arms != null and player.arms.drawn) << 2 | int(player.sprinting) << 3 | int(player.charge > Player.HINT) << 4)
+	net.want = p; net.way = player.yaw; net.pose = player.pose(); net.stance(int(player.crouch) | int(player.block or player.guard and player.winded) << 1 | int(player.arms != null and player.arms.drawn) << 2 | int(player.sprinting) << 3 | int(player.charge > Player.HINT) << 4)
 	place = near; _bars()
 	quests.follow(player, world); _lamps(p); if Sound.here: Sound.here.around(p, things.indoors(p), world, things.finds.humming(), _d)
 	var e := Input.is_physical_key_pressed(KEY_E); var pressed := e and not e_was; e_was = e
@@ -363,7 +364,7 @@ func _on_state(me: Dictionary, list: Array) -> void:
 		if kind: Sound.at(player, ("guard_shield" if player.arms and player.arms.style == "S" else "guard_" + (player.arms.kind if player.arms else "none")) if player.block else "hit_" + kind)
 		if me.hp <= 0 or groan < Time.get_ticks_msec() and not player.block: groan = Time.get_ticks_msec() + 1500; Sound.at(player, "person_%s_%s" % [str(player.look.get("sex", "M")).to_lower(), "death" if me.hp <= 0 else "pain"], 0.0, -4.0)
 	player.hp = me.hp; player.stamina = me.stamina; player.mana = me.mana; player.ult = me.ult; player.ward = me.ward; skills.storm = me.storm; player.haste = me.speed; _stopped(me); player.winded = me.flags & 8 != 0; player.held = me.flags & 1; sight = me.flags >> 1 & 3; things.stab(me.flags & 16 != 0); player.hunted = sight == 2
-	if me.has("back"): player.position = me.pos + Vector3.UP * 0.3; player.velocity = Vector3.ZERO; player.shown = ""
+	if me.has("back"): player.position = me.pos + Vector3.UP * 0.3; player.velocity = Vector3.ZERO; player.down = 0.0; player.shown = ""
 	for q in list: if beasts.has(q.id): beasts[q.id].report(q)
 ## Helpers that players have called come and go; a shade looks like its owner.
 var pets := {}  ## number -> [look, owner]
@@ -621,10 +622,10 @@ func _grown(j: Dictionary) -> void:
 func _on_players(list: Array) -> void:
 	var seen := {}
 	for q in list:
-		if q.id == net.my_id: continue
+		if q.id == net.my_id and arg("watch") == "": continue
 		seen[q.id] = true
 		if not others.has(q.id): others[q.id] = Remote.new(); add_child(others[q.id]); others[q.id].setup(cache_dir(arg("world", "300")).get_base_dir() + "/people", q.name, Front.body_of(cache_dir(arg("world", "300")).get_base_dir() + "/people", Net.RACES[q.race] if q.race < 10 else "", q.body >> 4, q.body & 15, q.face)); others[q.id].position = q.pos
-		others[q.id].goal = q.pos; others[q.id].flags = q.flags; others[q.id].act = q.act; others[q.id].spell = q.spell; others[q.id].skills = skills; others[q.id].wear(q.looks)
+		others[q.id].goal = q.pos; others[q.id].flags = q.flags; others[q.id].way = q.way; others[q.id].pose = q.pose; others[q.id].act = q.act; others[q.id].spell = q.spell; others[q.id].skills = skills; others[q.id].wear(q.looks)
 	for id in others.keys(): if not seen.has(id): others[id].queue_free(); others.erase(id)
 ## Headless check: walks east through the real server and reports saved position and who else is visible.
 func _nettest() -> void:
@@ -885,6 +886,15 @@ func _esoshot(out: String) -> void:
 	get_tree().quit()
 
 ## Headless check, offline: how fast and how far the player really moves, and what it costs. --moves=1
+## Headless check beside --moves=1: how the others, and for once oneself, are shown from what the server sends. --watch=SECONDS
+func _watch() -> void:
+	var was := {}; var end := Time.get_ticks_msec() + int(arg("watch")) * 1000
+	while Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+		for o: Remote in others.values():
+			var now: String = o.anim.current_animation if o.anim.current_animation else o.anim.assigned_animation; if was.get(o) == now: continue
+			was[o] = now; print("SEEN ", o.title, " ", now, " pose ", o.pose, " turned ", roundi(rad_to_deg(wrapf(o.rotation.y - o.way - PI, -PI, PI))), " from where they look")
+	get_tree().quit()
 func _moves() -> void:
 	for c in get_tree().get_nodes_in_group("creatures"): c.set_physics_process(false)
 	var sec := func(n: float): for i in int(n * 60): await get_tree().physics_frame
@@ -908,6 +918,8 @@ func _moves() -> void:
 		if not player.anim.current_animation in seen_: seen_.append(player.anim.current_animation)
 		if i == 24: await pic.call("_jump")
 	print("JUMP %.2f m high, %.2f s long  %s" % [top - y0, long / 60.0, seen_])
+	var hard := []; player.fell.connect(func(share): hard.append(share))
+	for high in [5.0, 8.0, 15.0]: player.position = from + Vector3.UP * high; player.velocity = Vector3.ZERO; hard.clear(); var was := player.hp; await sec.call(2.5); print("FALL %.0f m: reported %s, health %.0f -> %.0f" % [high, hard, was, player.hp])
 	for i in 3:
 		player.position = from; await sec.call(0.2); var a := player.position; var st := player.stamina; player.stamina = maxf(st, 60 if i == 2 else 0); st = player.stamina; player.roll(ahead); var clip := ""
 		await sec.call(0.5); clip = player.anim.current_animation; await sec.call(0.7)
@@ -1149,9 +1161,19 @@ func _windows(out: String) -> void:
 		elif bag.size() < 12: bag.append(q)
 	var book := {"me": {"level": 6, "into": 1900, "need": 3871, "left": 3, "skill": 6, "hp": 104, "st": 102, "power": 980, "armor": 5100, "health": 5, "magicka": 0, "stamina": 2, "mg": 100, "force": 1.05, "guard": 0.08, "worn": worn}, "gold": 1234, "book": {"cls": "Dragonknight", "points": 3, "shards": 4, "lines": {35: 1500, 36: 400, 37: 0, 30: 900}, "known": {23806: [0, 60], 20657: [0, 900], 28988: [0, 0], 29424: [0, 0]}, "bar": [23806, 20657, 0, 0, 0, 28988]}, "callers": [], "notes": [], "room": [bag.size(), 60], "bag": bag,
 		"quests": [{"name": "What the Snow Kept", "text": "Thin out the starving pack", "count": 1, "need": 3, "done": false, "spots": []}, {"name": "An Older Errand", "text": "", "count": 0, "need": 0, "done": true, "spots": []}]}
-	quests.show_journal(book); _grown(book); skills.take(book)
+	eso.pages.Options.kept = false; quests.show_journal(book); _grown(book); skills.take(book)
 	things.traders = {"Maralthon": [{"id": "lockpick", "name": "Lockpick", "price": 8, "text": goods.lockpick.text}, {"id": "heal", "name": "Healing Draught", "price": 1500, "text": goods.heal.text}]}
 	await snap.call("hud")
+	eso.show_menu(true); await snap.call("menu")
+	for w in ["audio", "camera"]: eso.pages.show_page(w); await snap.call(w)
+	var press := func(n: String, part: float):  # with the mouse, as a player would: a place along that control
+		var q: Rect2 = eso.root.find(n).rect(); var at := Vector2(q.position.x + q.size.x * part, q.get_center().y) * eso.root.scale.x
+		for on in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = on; e.position = at; e.global_position = at; get_viewport().push_input(e, true); await get_tree().process_frame
+	for k in 5: await get_tree().process_frame
+	await press.call("Options_third_xSlider", 0.9); await press.call("Options_invert_yCheckbox", 0.1); await press.call("Options_third_viewSlider", 0.1); var o: Dictionary = eso.pages.Options.v
+	var turn := func() -> Vector2: var was := Vector2(player.yaw, player.pitch); player.moved = Vector2(100, 100); player._look_about(); return (Vector2(player.yaw, player.pitch) - was).snappedf(0.001)
+	print("SETTINGS look speed ", o.third_x, ", upside down ", o.invert_y, ", view ", o.third_view, " -> turned ", turn.call(), ", camera ", player.cam.fov); await snap.call("changed")
+	eso.pages.ask.show_if(true); await snap.call("reset"); eso.pages.reset(); print("SETTINGS as at first: turned ", turn.call(), ", camera ", player.cam.fov); eso.show_menu(false)
 	if npcs: npcs.sort_custom(func(a, b): return a.global_position.distance_to(player.global_position) < b.global_position.distance_to(player.global_position)); other = npcs[0]; speaker = other.said.name if other is Creature and other.said else other.info.name; words = "The wolves came down with the snow, and they have not gone back up.\n\nWill you help us?"; answers = [["I will see to the pack.", part]]; other.rotation.y = atan2(player.position.x - other.position.x, player.position.z - other.position.z); await snap.call("talk"); part()
 	for w in [["bag", ""], ["trade", "Maralthon"]]:
 		things.trader = w[1]; eso.win.open(w[0]); await get_tree().process_frame; await get_tree().process_frame
@@ -1211,7 +1233,7 @@ func _mapshot(out: String) -> void:
 	var mouse := func(at: Vector2, button := 0):  # at: in the map's window
 		var p: Vector2 = (a.face.position + at) * a.root.scale.x; var m := InputEventMouseMotion.new(); m.position = p; m.global_position = p; get_viewport().push_input(m, true); await get_tree().process_frame
 		for on in ([true, false] if button else []): var e := InputEventMouseButton.new(); e.button_index = button; e.pressed = on; e.position = p; e.global_position = p; get_viewport().push_input(e, true); await get_tree().process_frame
-	var key := func(k: int): var e := InputEventKey.new(); e.physical_keycode = k; e.keycode = k; e.pressed = true; get_viewport().push_input(e); await get_tree().process_frame
+	var key := func(k: int): var e := InputEventKey.new(); e.physical_keycode = k; e.keycode = k; e.pressed = true; get_viewport().push_input(e, true); await get_tree().process_frame
 	var find := func(n: String) -> Vector2:
 		for q in a._pins(): if q[2] == n: return q[1]
 		return Vector2.INF
@@ -1270,4 +1292,4 @@ func _frontclick(f: Front, out: String) -> void:
 	eso.show_menu(true); await wait.call(1.0); RenderingServer.render_loop_enabled = true
 	for i in 2: await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(out + "_menu.jpg", 0.9); RenderingServer.render_loop_enabled = false
-	await tap.call(mid.call(eso.root, "MenuItem1"))
+	await tap.call(mid.call(eso.root, "Menu_SI_GAME_MENU_LOGOUT"))

@@ -100,6 +100,10 @@ func strike(id: int, heavy := false) -> void:
 ## 1 = dodge roll, 2 = break free.
 func act(kind: int) -> void:
 	if ready_to_move: region.put_data(frame(0x7009, PackedByteArray([kind]))); inflight += 1
+## Came down hard: how hard, out of 100. The server decides what it costs.
+func fell(share: int) -> void:
+	if ready_to_move: region.put_data(frame(0x7009, PackedByteArray([3, share]))); inflight += 1
+var way := 0.0; var pose := 0  ## where one looks, and how the body is carried: 1 jumping, 2 in the air, 3 falling, 4 swimming
 signal said(text: String, button: String)   ## answer to talk(); empty text: nothing special to say
 signal journal(j: Dictionary)
 var news := -1
@@ -169,7 +173,7 @@ func _state(b: StreamPeerBuffer) -> void:
 	if life >= 0 and me.life != life: srv = at; want = me.pos; me.back = true
 	life = me.life; var list := []
 	for i in b.get_u16():
-		var id := b.get_u64(); var nm := _rs(b); var v := Vector3i(b.get_32(), b.get_32(), b.get_32()); list.append({"id": id, "name": nm, "pos": Vector3(v) / 10.0, "flags": b.get_u8(), "act": b.get_u8(), "race": b.get_u8(), "body": b.get_u8(), "looks": range(9).map(func(_i): return b.get_u16()), "spell": b.get_u32(), "face": _rs(b)})
+		var id := b.get_u64(); var nm := _rs(b); var v := Vector3i(b.get_32(), b.get_32(), b.get_32()); list.append({"id": id, "name": nm, "pos": Vector3(v) / 10.0, "flags": b.get_u8(), "act": b.get_u8(), "race": b.get_u8(), "body": b.get_u8(), "looks": range(9).map(func(_i): return b.get_u16()), "spell": b.get_u32(), "way": b.get_16() / 1000.0, "pose": b.get_u8(), "face": _rs(b)})
 	players.emit(list); var cs := []
 	for i in b.get_u16():
 		var id := b.get_u16(); var v := Vector3i(b.get_32(), b.get_32(), b.get_32()); var c := {"id": id, "pos": Vector3(v) / 10.0, "yaw": b.get_16() / 1000.0, "hp": b.get_u16(), "state": b.get_u8(), "seq": b.get_u8(), "move": b.get_u8()}
@@ -202,4 +206,4 @@ func _process(dt: float) -> void:
 	for i in 4:
 		var d := (Vector3i((want * 10.0).round()) - q).clamp(Vector3i(-10, -10, -10), Vector3i(10, 10, 10)); if d == Vector3i.ZERO or down: break
 		q += d; var b := _buf(); b.put_32(q.x); b.put_32(q.y); b.put_32(q.z); out.append_array(frame(0x7001, b.data_array)); inflight += 1
-	out.append_array(frame(0x7004, PackedByteArray())); inflight += 1; region.put_data(out)
+	var me := _buf(); me.put_16(roundi(wrapf(way, -PI, PI) * 1000)); me.put_u8(pose); out.append_array(frame(0x7004, me.data_array)); inflight += 1; region.put_data(out)

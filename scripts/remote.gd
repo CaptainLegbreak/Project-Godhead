@@ -1,6 +1,6 @@
 class_name Remote extends Node3D
 ## Another player, moved smoothly towards the last position the server reported.
-var title := ""; var goal := Vector3.INF; var skel := Skeleton3D.new(); var anim := AnimationPlayer.new(); var look := {}; var rigged := false; var flags := 0; var arms: Arms; var act := 0; var seen := -1; var busy := 0.0; var winding := false; var clothes := {}; var wields = null; var spell := 0; var fishing := false; var rod: Node3D; var skills: Skills
+var title := ""; var goal := Vector3.INF; var skel := Skeleton3D.new(); var anim := AnimationPlayer.new(); var look := {}; var rigged := false; var flags := 0; var way := 0.0; var pose := 0; var arms: Arms; var act := 0; var seen := -1; var busy := 0.0; var winding := false; var clothes := {}; var wields = null; var spell := 0; var fishing := false; var rod: Node3D; var skills: Skills
 func setup(dir: String, n: String, who := "player") -> void:
 	title = n; var df := Creature.define(dir, who)
 	if df.is_empty(): add_child(Npc.figure(Color("3f7fb0"), n, "Player")); return
@@ -22,7 +22,10 @@ func _before(reach: float) -> Node3D:
 func _process(dt: float) -> void:
 	if not goal.is_finite(): return
 	var d := goal - position; position = goal if d.length() > 20 else position.lerp(goal, minf(1, dt * 8)); var sp := Vector2(d.x, d.z).length() * 8
-	if sp > 0.6: rotation.y = lerp_angle(rotation.y, atan2(d.x, d.z), minf(1, dt * 8))
+	# one looks where one's camera does and steps sideways or back; only sprinting, rolling and swimming turn the body along
+	var along := flags & (16 | 64) != 0 or pose == 4; var step := ["", 0.0]; var steps := "Sneak" if flags & 2 else "Run" if sp > 2.5 else "Walk"
+	if sp > 0.6 and not along and rigged: step = Player.gait(anim, steps, Basis(Vector3.UP, -way) * Vector3(d.x, 0, d.z).normalized())
+	if flags & 1 == 0 and (not along or sp > 0.6): rotation.y = lerp_angle(rotation.y, atan2(d.x, d.z) if along else way + PI + step[1], minf(1, dt * 8))
 	if arms: arms.ready_up(flags & 8 != 0)
 	if not rigged: return
 	busy -= dt
@@ -49,10 +52,11 @@ func _process(dt: float) -> void:
 		winding = flags & 32 != 0
 		if winding: arms.wind_up()
 		elif busy <= 0: arms.over.stop()
-	if skills: Sound.feet(self, skel, "" if sp < 0.8 else "creep" if flags & 2 else "sprint" if flags & 16 else "run" if sp > 2.5 else "walk", skills.g.world, -3.0)
-	var a := "Death" if flags & 1 else "FishIdle" if fishing and sp <= 0.6 and anim.has_animation("FishIdle") else "RollF" if flags & 64 else ("Sneak" if sp > 0.6 else "SneakIdle") if flags & 2 else "Block" if flags & 4 and sp <= 0.6 else "Sprint" if flags & 16 and sp > 2.5 else "Run" if sp > 2.5 else ("Walk" if sp > 0.6 else "Idle")
+	if skills: Sound.feet(self, skel, "" if sp < 0.8 or pose else "creep" if flags & 2 else "sprint" if flags & 16 else "run" if sp > 2.5 else "walk", skills.g.world, -3.0)
+	var a: String = "Death" if flags & 1 else "FishIdle" if fishing and sp <= 0.6 and anim.has_animation("FishIdle") else "RollF" if flags & 64 else ("Sneak" if sp > 0.6 else "SneakIdle") if flags & 2 else ("Swim" if sp > 0.6 else "SwimIdle") if pose == 4 else ["JumpUp", "InAir", "Falling"][pose - 1] if pose else "Block" if flags & 4 and sp <= 0.6 else "Sprint" if flags & 16 and sp > 2.5 else "Run" if sp > 2.5 else ("Walk" if sp > 0.6 else "Idle")
 	if busy > 0 and not a in ["Death", "RollF"]: return
-	var b := arms.clip(anim, a) if arms else a
+	var b: String = step[0] if step[0] and a == steps else a
+	if arms: b = arms.clip(anim, b)
 	if b == "Run" and anim.has_animation("Dash"): b = "Dash"
 	if not anim.has_animation(b): b = "Run" if a == "Sprint" else "Idle"
-	if anim.assigned_animation != b: anim.play(b, -1, Creature.pace(look, b, {"Run": Player.RUN, "Sprint": Player.SPRINT, "Sneak": Player.SNEAK, "Walk": 1.5}[a]) if a in ["Run", "Sprint", "Walk", "Sneak"] else 1.0)
+	if anim.assigned_animation != b: anim.play(b, -1, Creature.pace(look, b, Player.BACKWARDS if a == "Run" and "Back" in b else {"Run": Player.RUN, "Sprint": Player.SPRINT, "Sneak": Player.SNEAK, "Walk": 1.5}[a]) if a in ["Run", "Sprint", "Walk", "Sneak"] else 1.0)

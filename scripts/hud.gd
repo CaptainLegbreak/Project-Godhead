@@ -168,26 +168,17 @@ func _look() -> void:
 	elif who and who != p and (g.speaker or win.page == "trade"): v = {"who": who, "at": Vector2(0.26, 0.5), "up": (who.plate.position.y - 0.4 if who is Creature else 1.8) * 0.74, "tall": 1.15, "front": p.global_position - who.global_position, "alone": true}
 	p.regard(v)
 # -- game menu ------------------------------------------------------------------------
-var menu: Control
+var menu: Control; var pages := preload("res://scripts/settings.gd").new()
 func _menu() -> void:
 	menu = Control.new(); menu.visible = false; menu.mouse_filter = Control.MOUSE_FILTER_STOP; root.add_child(menu); menu.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := EsoUi.make(root, "ZO_LeftFullscreenPanelBG", "MenuBG"); bg.place_at([{"point": "TOPLEFT", "offsetX": -190}, {"point": "BOTTOMLEFT", "offsetX": -190}]); bg.visible = false
-	var i := 0
-	for q in [["SI_GAME_MENU_RESUME", func(): show_menu(false)], ["SI_AUDIO_OPTIONS_MASTER_VOLUME", _volume], ["SI_GAME_MENU_LOGOUT", g.log_out], ["SI_GAME_MENU_QUIT", func(): get_tree().quit()]]:
-		if q[0] == "SI_GAME_MENU_LOGOUT" and g.arg("front") == "": continue
-		var l := EsoUi.label(root, "MenuItem%d" % i, "ZoFontHeader3", "c5c29e", 224, "LEFT", [{"point": "LEFT", "offsetX": 35, "offsetY": -60 + i * 42}]); l.words = EsoUi.text(q[0]).to_upper(); l.visible = false; EsoUi.click(l, q[1]); l.z_index = 3000
-		if q[0] == "SI_AUDIO_OPTIONS_MASTER_VOLUME": loud = l; l.words = _loud()
-		l.mouse_entered.connect(func(): l.tint = Color("efebbe")); l.mouse_exited.connect(func(): l.tint = Color("c5c29e")); i += 1
-## One click quieter, and round again.
-var loud: EsoUi.El
-func _loud() -> String: return "%s  %d%%" % [EsoUi.text("SI_AUDIO_OPTIONS_MASTER_VOLUME").to_upper(), roundi(Sound.loudness() * 100)]
-func _volume() -> void: var v := snappedf(Sound.loudness() - 0.2, 0.2); Sound.loudness(1.0 if v < -0.01 else v); loud.words = _loud(); root.dirty = true
+	pages.build(root, g); pages.resumed.connect(func(): show_menu(false))
 func show_menu(on: bool) -> void:
 	Sound.ui("menu" if on else "menu_shut")
-	menu.visible = on; for n in ["MenuBG", "MenuItem0", "MenuItem1", "MenuItem2", "MenuItem3"]: if root.find(n): root.find(n).show_if(on)
+	menu.visible = on; pages.show_menu(on)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo or not menu or g.things.lock or g.addons and win.page == "": return
+	if menu.visible and pages.key(e): get_viewport().set_input_as_handled(); return
 	if e.physical_keycode == KEY_T and win.page == "": _next_goal()
 	elif e.keycode == KEY_ESCAPE or e.keycode == KEY_ALT and (win.page or g.speaker):
 		if g.speaker: g.part()
@@ -256,7 +247,7 @@ func _process(dt: float) -> void:
 	for c in get_tree().get_nodes_in_group("creatures"): c.plate.visible = c.off or c.state == "stun" or not c.said.is_empty()  # names belong to the target frame
 	if g.addons: root.visible = win.page in ["trade", "lock"]  # ESO's own interface shows the rest
 	_show_goals(); big.words = g.quests.news.text; big.modulate.a = clampf(g.quests.fade, 0, 1)
-	var away: bool = win.page != "" or g.speaker != ""; if not hidden.is_empty() and not away or hidden.is_empty() and away: quiet(away)
+	var away: bool = win.page != "" or g.speaker != "" or menu.visible; if not hidden.is_empty() and not away or hidden.is_empty() and away: quiet(away)
 	speak(g.speaker if win.page == "" else "", g.words, g.answers); _look()
 func _aimed(p: Player) -> Creature:
 	var best: Creature = null; var most := 0.985; var from := p.cam.global_position; var way := -p.cam.global_basis.z
