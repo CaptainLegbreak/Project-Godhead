@@ -248,7 +248,7 @@ blended. Where people stand and what they say is ours; names and roles come from
 `content/kinds.json` sets how each type behaves: speeds, who helps whom, special moves. The server and the client both read it.
 Movement follows the program: jump 5.8 m/s, gravity 14.6, run 6.706, sprint 10.06, backwards at most 4.359, swimming 0.6 of that, wading 0.75, a body 0.3 m thick and 1.9 m high,
 slopes up to 54 degrees. One faces where the camera looks and steps forwards, sideways or back. `--moves=1 --offline=1` measures it. Other players still turn the way they walk.
-The sky (`scripts/sky.gd`) runs by ESO's clock with its two moons and its weather: kinds and likelihoods per region, drawn beforehand for 30 days. Rain and snow are not drawn yet; a change takes 10 s (ours).
+The sky (`scripts/sky.gd`) runs by ESO's clock with its two moons and its weather: kinds and likelihoods per region, drawn beforehand for 30 days. Rain, snow, dust and lightning (`scripts/rain.gd`) move by the program's own rules; `--hour=13 --weather=3` shows one kind for a picture. A change takes 10 s (ours); wet ground, splashes and their sounds are missing.
 `tools/sound_rules.py CACHE/sounds.json content/sounds.json`, after `export_sounds.py`, reads how loud ESO plays each sound and how it fades with distance.
 The mount on the character screen: `tools/export_creature.py CACHE/creatures mount=78344,Idle=71010` (Sorrel Horse; who owns what is up to the server).
 Controls are the ones ESO starts with (read from the program): Shift sprint, Ctrl sneak, C character, V own eyes, Num Lock runs on; F9 flies and End walks instead of running (ours; ESO gives walking no key), Q or the same direction twice to dodge, click to attack, hold and let go for a heavy attack,

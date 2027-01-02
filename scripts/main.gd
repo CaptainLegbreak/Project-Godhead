@@ -32,7 +32,7 @@ func _ready() -> void:
 	var t0 := Time.get_ticks_msec(); world = GameWorld.new(); add_child(world); world.load_world(d)
 	var burn := Fires.new(); add_child(burn); burn.setup(world.dir, world.info.models)
 	grass = Grass.new(); add_child(grass); grass.setup(world)
-	heaven = EsoSky.new(); add_child(heaven); heaven.setup(d, world.info, arg("hour"))
+	heaven = EsoSky.new(); add_child(heaven); heaven.weather = int(arg("weather", "-1")); heaven.setup(d, world.info, arg("hour"))
 	print("loaded world ", w, " in ", Time.get_ticks_msec() - t0, " ms ", world.stats)
 	var cp := "res://content/%s.json" % w; var c = JSON.parse_string(FileAccess.get_file_as_string(cp)) if FileAccess.file_exists(cp) else null
 	var st := Vector3(world.info.width / 2, 0, world.info.height / 2)

@@ -66,14 +66,25 @@ def skies(q):
     """The skies of a world, as [number, how likely]. Its zone has a sheet (table 46, under the zone's own number) that names its weather (148): four kinds, each with a sky (135),
     an effect such as rain, a strength and how likely it is. Which one is up is worked out while playing (scripts/sky.gd). 752 of those 761 first skies exist
     in the list of skies, of 583 different ones not a single wrong one, where chance would give 300."""
-    if q in INSIDE:return [[INSIDE[q],1]]
+    if q in INSIDE:return [[INSIDE[q],1,0]]
     S,Y,M=table(135),table(148),table(46);u=lambda b,o:int.from_bytes(b[o:o+4],'big')
     for i,z in table(50).items():
         w=Y.get(u(M[i],61)) if u(z,45)==q and i in M else None
         if w:
-            k=[[u(w,29+16*n),round(struct.unpack_from('<f',w,41+16*n)[0],3)] for n in range(u(w,25)) if u(w,29+16*n) in S]
+            k=[[u(w,29+16*n),round(struct.unpack_from('<f',w,41+16*n)[0],3),u(w,33+16*n)] for n in range(u(w,25)) if u(w,29+16*n) in S]
             if k:return k
-    return [[150,1]]
+    return [[150,1,0]]
+def falls(e):
+    """What comes down with a weather's effect (table 27): its steps of kind 22 name records of rain, snow or dust (table 147), read here as the program's own reader does.
+    kind 1 rain (long drops), 2 snow, 3 dust; size: width and height; speed: how far it falls in a sixtieth of a second; wind: weakest, strongest (only its direction counts in the end: see scripts/rain.gd), seconds from one gust to the next, seconds until
+    it blows so; flash: seconds between two lightnings (least, most), strength of a far one and of a near one, how often it is a near one, colour"""
+    R=[];z=table(27).get(e);T=table(147);u=lambda b,o:int.from_bytes(b[o:o+4],'big')
+    for n in range(z[37] if z else 0):
+        o=38+33*n;w=T.get(u(z,o+1)) if z[o]==22 else None
+        if not w or w[25]==0:continue
+        o=25;f=lambda k,c=1:[round(x,5) for x in struct.unpack_from('<%df'%c,w,o+k)]
+        R.append(dict(kind=w[25],count=u(w,26),tex=u(w,30),size=f(9,2),speed=f(17)[0],tint=f(25,4),wind=f(41,4),flash=f(57,2)+f(69,3)+f(85,3)))
+    return R
 def pieces(d,at=(0,0)):
     """Things and lights in one file of placements: a count and 96 bytes each (model number 17th), then a count and 312 bytes each.
     Numbers of a light, as ESO's shaders and waveforms use them: 15-17 colour, 19 strength, 20 reach in metres, 21 how sharply it fades, 23-25 its stretch,
@@ -125,11 +136,11 @@ def again(q,out):
 MOONS=125647,125649,125651,125653      # the two moons and their relief (table 140)
 def lighting(q):
     """The likeliest sky of a world; if it has different ones, all of them in order with how likely each is, as ESO keeps them: "kinds"."""
-    K=skies(q);R={e:mood(e) for e,_ in K};n=max(range(len(K)),key=lambda i:(K[i][1],-i));s=R[K[n][0]]
-    return dict(s,kinds=[dict(likely=w,sky=R[e]) for e,w in K]) if s and len(R)>1 and all(R.values()) else s
+    K=skies(q);R={k[0]:mood(k[0]) for k in K};n=max(range(len(K)),key=lambda i:(K[i][1],-i));s=R[K[n][0]]
+    return dict(s,kinds=[dict(likely=w,sky=R[e],falls=falls(x)) for e,w,x in K]) if s and len(R)>1 and all(R.values()) else s
 def drawn(s):
     """All pictures that a world's sky needs."""
-    return set(MOONS)|{t for k in[s]+[k['sky'] for k in s.get('kinds',[])] for t in[k['stars']]+[c['tex'] for c in k['clouds']]} if s else set()
+    return set(MOONS)|{t for k in[s]+[k['sky'] for k in s.get('kinds',[])] for t in[k['stars']]+[c['tex'] for c in k['clouds']]}|{f['tex'] for k in s.get('kinds',[]) for f in k['falls']} if s else set()
 def surroundings(s,out):
     for n,k in enumerate([s]+[k['sky'] for k in s.get('kinds',[])]):
         x=row(k['cube'])
