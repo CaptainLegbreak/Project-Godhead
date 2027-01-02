@@ -196,7 +196,7 @@ func _process(_d: float) -> void:
 	elif speaker and (not is_instance_valid(other) or other.global_position.distance_to(p) > 6): part()
 	if things.trader and not _people().any(func(n): return n.global_position.distance_to(p) < 6 and n.get_meta("name", n.title if n is Creature else "") == things.trader): things.close()
 	var eye: String = ("\n" + ["Hidden", "Someone is close to noticing you", "They are after you"][mini(sight, 2)]) if player.crouch and net.ready_to_move else ""
-	hud.text = (eye.trim_prefix("\n") + "\n" if eye else "") + "%s\n%.0f, %.0f, %.0f   %d fps\nWASD move  Shift sprint  Space jump  C sneak  V or double-tap: dodge  Z weapon\nClick: attack, hold for a heavy attack  Right-click: block, click then: bash\nF fly  E talk, take, open  I bag  Q drink  J journal  Esc mouse\n%s" % [near if near != "" else world.info.get("name", ""), p.x, p.y, p.z, Engine.get_frames_per_second(), netmsg + ("\n" + missing if missing else "")]
+	hud.text = (eye.trim_prefix("\n") + "\n" if eye else "") + "%s\n%.0f, %.0f, %.0f   %d fps\nWASD move  Shift sprint  Space jump  Ctrl sneak  Num Lock run on  V own eyes  Same way twice: dodge  Z weapon\nClick: attack, hold for a heavy attack  Right-click: block, click then: bash\nF9 fly  C character  E talk, take, open  I bag  Q drink  J journal  Esc mouse\n%s" % [near if near != "" else world.info.get("name", ""), p.x, p.y, p.z, Engine.get_frames_per_second(), netmsg + ("\n" + missing if missing else "")]
 var bars := {}; var hint: Label
 func _bar(cl: CanvasLayer, n: String, c: Color, x: float, w: float) -> void:
 	for i in 2:
@@ -897,6 +897,17 @@ func _moves() -> void:
 		player.position = from; player.stamina = 100; player.auto_move = ahead; player.auto_run = w[1]; player.crouch = w[2]; await sec.call(0.4); var a := player.position; var st := player.stamina; await sec.call(1.0)
 		print("MOVE %-7s %.1f m/s  stamina %.1f per second  %s" % [w[0], flat.call(a, player.position), player.stamina - st, player.anim.current_animation])
 	player.auto_move = Vector3.ZERO; player.auto_run = false; player.crouch = false; await sec.call(0.5)
+	var pic := func(n: String): if arg("moves") != "1": RenderingServer.render_loop_enabled = true; await get_tree().process_frame; await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_jpg(arg("moves") + n + ".jpg", 0.9); RenderingServer.render_loop_enabled = false
+	var hold_ := func(keys: Array, on: bool): for k in keys: var e := InputEventKey.new(); e.physical_keycode = k; e.keycode = k; e.pressed = on; Input.parse_input_event(e)
+	player.yaw = atan2(-ahead.x, -ahead.z)
+	for w in [["ahead", [KEY_W]], ["ahead-right", [KEY_W, KEY_D]], ["right", [KEY_D]], ["left", [KEY_A]], ["back", [KEY_S]], ["back-left", [KEY_S, KEY_A]]]:  # by the keys
+		player.position = from; hold_.call(w[1], true); await sec.call(0.3); var a := player.position; await sec.call(0.4); var far: float = flat.call(a, player.position) / 0.4; await pic.call("_" + w[0]); print("STEP %-12s %.2f m/s  %s" % [w[0], far, player.anim.current_animation]); hold_.call(w[1], false); await sec.call(0.2)
+	player.position = from; await sec.call(0.5); var y0 := player.position.y; var top := y0; var long := 0; var seen_ := []; player.hop = true
+	for i in 120:
+		await get_tree().physics_frame; top = maxf(top, player.position.y); if not player.is_on_floor(): long += 1
+		if not player.anim.current_animation in seen_: seen_.append(player.anim.current_animation)
+		if i == 24: await pic.call("_jump")
+	print("JUMP %.2f m high, %.2f s long  %s" % [top - y0, long / 60.0, seen_])
 	for i in 3:
 		player.position = from; await sec.call(0.2); var a := player.position; var st := player.stamina; player.stamina = maxf(st, 60 if i == 2 else 0); st = player.stamina; player.roll(ahead); var clip := ""
 		await sec.call(0.5); clip = player.anim.current_animation; await sec.call(0.7)

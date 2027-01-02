@@ -18,13 +18,20 @@ func setup(n: Net, h: String, a: String, dir: String) -> void:
 # -- the room behind ------------------------------------------------------------------
 ## ESO keeps its characters in a world of their own, "Pregame": here the field with Ayleid ruins that it shows since June 2025 (tools/export_stage.py).
 ## Where the figure stands and which way the camera looks are worked out from a picture of the real screen. Without that place: a picture of the zone.
-const STAND := Vector3(155.33, 0, 493.61); const TURN := 11.66  ## degrees from north, if the place itself does not say
+const STAND := Vector3(155.33, 0, 493.61); const TURN := 11.66  ## degrees from north that the camera looks, if the place itself does not say
+## From ESO's own table of this screen: the figure is turned 190 degrees, the mount stands 3.5 m to its one side and 4 m behind, turned 20 more, a pet 0.7 m to the other and 3 m behind, turned 160 more.
+const FACING := 10.0; const MOUNT := [Vector3(3.5, 0, -4), 20.0]
+var mount: Node3D
 var room: GameWorld; var heaven: EsoSky; var lamps: Lamps; var grass: Grass; var spot := Transform3D.IDENTITY
 ## The place itself, as tools/export_stage.py cut it out of ESO's world.
 func _field() -> void:
 	var d := cache + "/stage"; room = GameWorld.new(); add_child(room); room.load_world(d); var burn := Fires.new(); add_child(burn); burn.setup(d, room.info.models); heaven = EsoSky.new(); add_child(heaven); heaven.setup(d, room.info, "12"); lamps = Lamps.new(); add_child(lamps); lamps.setup(d); grass = Grass.new(); add_child(grass); grass.setup(room)
 	var at := Vector3(room.info.stand[0], 0, room.info.stand[1]) if room.info.has("stand") else STAND; var turned: float = room.info.stand[2] if room.info.has("stand") and room.info.stand.size() > 2 else TURN
 	spot = Transform3D(Basis(Vector3.UP, deg_to_rad(-turned)), Vector3(at.x, room.height_at(at.x, at.z), at.z)); if body: body.position = spot.origin
+	(cam.attributes as CameraAttributesPractical).dof_blur_far_distance = 125.0; (cam.attributes as CameraAttributesPractical).dof_blur_far_transition = 173.0  # ESO: sharp up to 125 m, soft from 298 m
+	var df := Creature.define(cache + "/creatures", "mount"); if df.is_empty(): return  # everybody owns the plain sorrel horse here (which mount one has is the server's business)
+	mount = Node3D.new(); add_child(mount); var an := AnimationPlayer.new(); Creature.rig(mount, df, Skeleton3D.new(), an); an.play("Idle"); mount.visible = false
+	var by := Basis(Vector3.UP, deg_to_rad(FACING)) * (MOUNT[0] as Vector3) + spot.origin; by.y = room.height_at(by.x, by.z); mount.position = by; mount.rotation.y = deg_to_rad(FACING + MOUNT[1])
 func _stage() -> void:
 	cam.fov = 47.13; EsoSky.lens(cam); add_child(cam); cam.make_current();
 	if FileAccess.file_exists(cache + "/stage/world.json"): _field(); return
@@ -225,7 +232,8 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		elif page == "select": _enter()
 	elif page == "select" and e.pressed and people and e.keycode in [KEY_UP, KEY_DOWN]: choose(clampi(pick + (1 if e.keycode == KEY_DOWN else -1), 0, people.size() - 1))
 func _process(dt: float) -> void:
-	turn += spin * dt; zoom = lerpf(zoom, near, minf(1, dt * 7)); if body: body.rotation.y = spot.basis.get_euler().y + turn
+	turn += spin * dt; zoom = lerpf(zoom, near, minf(1, dt * 7)); if body: body.rotation.y = (deg_to_rad(FACING) if room else 0.0) + turn
+	if mount: mount.visible = page == "select" and body != null and body.visible
 	if fresh: fresh = false; _draft()
 	if lamps: lamps.follow(spot.origin, heaven.hours, dt, heaven.toward); grass.follow(spot.origin)
 	# ESO's camera, worked out from the owner's own picture of this field: a thousand points, from stones at the figure's feet to ruins 400 m off, fix it to a pixel or two.

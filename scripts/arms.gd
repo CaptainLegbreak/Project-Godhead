@@ -79,6 +79,8 @@ func _process(dt: float) -> void:
 func clip(anim: AnimationPlayer, n: String) -> String:
 	if not drawn: return n
 	var k: String = {"S": "1"}.get(style, style); var c: String = {"Idle": "Idle" + k, "Run": "Run" + k, "Walk": "Walk" + k, "Attack": "Swing" + k, "Sprint": "Sprint" + k, "Charge": "Charge" + k, "Hold": "Hold" + k, "Smash": "Smash" + k, "Bash": "Bash" + style, "Block": "Block" + style, "Sneak": "Sneak" + k, "SneakIdle": "SneakIdle" + k}.get(n, n)
+	if n in ["RunBack", "RunLeft", "RunRight"]: c = n + k
+	elif n in ["JumpUp", "InAir", "Landing", "LandingRun", "Falling", "FallLand", "WalkBack", "WalkLeft", "WalkRight"]: c = n + "A"
 	return c if anim.has_animation(c) else n
 ## Raise the weapon for a heavy attack; the arms do it even on the run.
 func wind_up() -> void:

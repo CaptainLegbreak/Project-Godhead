@@ -63,17 +63,17 @@ def shade(v,u,fall):
 INSIDE={142:502,139:354,138:185}    # OUR choice, for want of ESO's: 142 lies wholly underground, and nothing found so far names the mood of a cave; 138, the field behind character selection: the one sky that looks like players' pictures of it, with the newest clouds of all; Bleakrock's own weather is
 # only a stand-in without a sun, the kind that crypts have (Auridon and Grahtwood have one too), and where its real one hangs has not been found
 def skies(q):
-    """The sky of a world. Its zone has a sheet (table 46, under the zone's own number) that names its weather (148): four kinds, each with a sky (135),
-    an effect such as rain, a strength and how likely it is. The likeliest one is taken; changing weather is not done yet. 752 of those 761 first skies exist
+    """The skies of a world, as [number, how likely]. Its zone has a sheet (table 46, under the zone's own number) that names its weather (148): four kinds, each with a sky (135),
+    an effect such as rain, a strength and how likely it is. Which one is up is worked out while playing (scripts/sky.gd). 752 of those 761 first skies exist
     in the list of skies, of 583 different ones not a single wrong one, where chance would give 300."""
-    if q in INSIDE:return INSIDE[q]
+    if q in INSIDE:return [[INSIDE[q],1]]
     S,Y,M=table(135),table(148),table(46);u=lambda b,o:int.from_bytes(b[o:o+4],'big')
     for i,z in table(50).items():
         w=Y.get(u(M[i],61)) if u(z,45)==q and i in M else None
         if w:
-            k=[(-round(struct.unpack_from('<f',w,41+16*n)[0],3),n,u(w,29+16*n)) for n in range(u(w,25)) if u(w,29+16*n) in S]
-            if k:return min(k)[2]
-    return 150
+            k=[[u(w,29+16*n),round(struct.unpack_from('<f',w,41+16*n)[0],3)] for n in range(u(w,25)) if u(w,29+16*n) in S]
+            if k:return k
+    return [[150,1]]
 def pieces(d,at=(0,0)):
     """Things and lights in one file of placements: a count and 96 bytes each (model number 17th), then a count and 312 bytes each.
     Numbers of a light, as ESO's shaders and waveforms use them: 15-17 colour, 19 strength, 20 reach in metres, 21 how sharply it fades, 23-25 its stretch,
@@ -117,26 +117,38 @@ def again(q,out):
     print('things',len(O),'before',I['objects'],'of models not converted yet',int((~known).sum()),'lights',len(L));O=O[known];o=np.argsort(ids)
     Q=O.astype('<f4');Q[:,0]=o[np.searchsorted(ids[o],O[:,0].astype(int))];Q.tofile(out+'/objects.f32');lights(q,out,L);I['objects']=len(Q);s=lighting(q)
     if s and s!=I.get('sky'):
-        print('sky',(I.get('sky') or {}).get('id'),'->',s['id']);I['sky']=s;x=row(s['cube'])
-        if x is not None:open(out+'/around.rgbah','wb').write(decode(x)[128:])
-        for t in {s['stars']}|{c['tex'] for c in s['clouds']}:
+        print('sky',(I.get('sky') or {}).get('id'),'->',s['id']);I['sky']=s;surroundings(s,out)
+        for t in drawn(s):
             x=row(t) if t else None;d=decode(x) if x is not None else b'';j=d.find(b'DDS ',0,64)
             if j>=0:open(f'{out}/tex/{t}.dds','wb').write(holes(d[j:]))
     json.dump(I,open(out+'/world.json','w'))
+MOONS=125647,125649,125651,125653      # the two moons and their relief (table 140)
 def lighting(q):
+    """The likeliest sky of a world; if it has different ones, all of them in order with how likely each is, as ESO keeps them: "kinds"."""
+    K=skies(q);R={e:mood(e) for e,_ in K};n=max(range(len(K)),key=lambda i:(K[i][1],-i));s=R[K[n][0]]
+    return dict(s,kinds=[dict(likely=w,sky=R[e]) for e,w in K]) if s and len(R)>1 and all(R.values()) else s
+def drawn(s):
+    """All pictures that a world's sky needs."""
+    return set(MOONS)|{t for k in[s]+[k['sky'] for k in s.get('kinds',[])] for t in[k['stars']]+[c['tex'] for c in k['clouds']]} if s else set()
+def surroundings(s,out):
+    for n,k in enumerate([s]+[k['sky'] for k in s.get('kinds',[])]):
+        x=row(k['cube'])
+        if x is not None:open(out+('/around.rgbah' if n==0 else f"/around_{k['id']}.rgbah"),'wb').write(decode(x)[128:])
+def mood(e):
     """Sun, sky and fog for day, dusk and night, and the picture of the surroundings."""
-    S,D=table(135),table(146);e=skies(q)
+    S,D=table(135),table(146)
     if e not in S and e not in D:return None
     if e not in S: # underground: no sun, no sky, only fog and surrounding light
         z=D[e];f=lambda o,n=3:[round(float(x),5) for x in struct.unpack_from('<%df'%n,z,o)];R=dict(id=e,cube=int.from_bytes(z[321:325],'big'),stars=0,clouds=[],inside=True)
         for n,a,c in(('day',33,145),('dusk',69,205),('night',105,265)):
             if not any(f(a)+f(a+12,2)):a,c=33,145
-            q=f(a+12,5);R[n]=dict(horizon=f(a),zenith=f(a),sunside=f(a),disc=[0,0,0],disc_gloss=0,fog=f(a),fog_sun=f(a),fog_near=q[0],fog_far=q[1],fog_power=q[2],fog_low=q[3],fog_top=q[4],rays=[0,0.5,0],
+            q=f(a+12,5);R[n]=dict(horizon=f(a),zenith=f(a),sunside=f(a),disc=[0,0,0],fog=f(a),fog_sun=f(a),fog_near=q[0],fog_far=q[1],fog_power=q[2],fog_low=q[3],fog_top=q[4],rays=[0,0.5,0],
                 sun=[1,1,1],sun_power=0,sky=f(c),ground=f(c+16),ambient=f(c+28,1)[0],body=f(c+36),body_power=f(c+48,1)[0],body_glow=f(c+52,1)[0])
         return R
-    z=S[e];f=lambda o,n=3:[round(float(x),5) for x in struct.unpack_from('<%df'%n,z,o)];i=lambda o:int.from_bytes(z[o:o+4],'big');R=dict(id=e,cube=i(885),stars=i(893))
+    z=S[e];f=lambda o,n=3:[round(float(x),5) for x in struct.unpack_from('<%df'%n,z,o)];i=lambda o:int.from_bytes(z[o:o+4],'big');R=dict(id=e,cube=i(885),stars=i(893));lit=lambda c,p:[round(x*f(p,1)[0],5) for x in f(c)]
     for n,a,b,c,r in(('day',33,433,637,589),('dusk',165,485,721,601),('night',297,537,805,613)):
-        R[n]=dict(horizon=f(a),zenith=f(a+20),sunside=f(a+40),disc=f(a+60),disc_gloss=f(a+72,1)[0],
+        R[n]=dict(horizon=f(a),zenith=f(a+20),sunside=f(a+40),disc=lit(a+60,a+72),gloss=f(a+76,1)[0],veil=[f(a+12,1)[0],f(a+32,1)[0],f(a+52,1)[0]],moons=[lit(a+84,a+100),lit(a+108,a+124)],   # disc: the glow round the sun; veil: how much of a moon the sky hides
+            
             fog=f(b),fog_sun=f(b+16),fog_near=f(b+28,1)[0],fog_far=f(b+32,1)[0],fog_power=f(b+36,1)[0],fog_low=f(b+40,1)[0],fog_top=f(b+44,1)[0],rays=f(r),   # rays: from what brightness, how far smeared, how strong
             sun=f(c),sun_power=f(c+12,1)[0],sky=f(c+20),ground=f(c+36),ambient=f(c+48,1)[0],body=f(c+56),body_power=f(c+68,1)[0],body_glow=f(c+72,1)[0])
     L=[]
@@ -200,8 +212,7 @@ def main(q,out):
     open(out+'/models.bin','wb').write(blob);open(out+'/fine.bin','wb').write(fine);Q=O.astype('<f4');Q[:,0]=np.searchsorted(ids,O[:,0].astype(int));Q.tofile(out+'/objects.f32')
     sky=lighting(q);fmt={}
     if sky:
-        tex|={sky['stars']}|{c['tex'] for c in sky['clouds']};x=row(sky['cube'])
-        if x is not None:open(out+'/around.rgbah','wb').write(decode(x)[128:])
+        tex|=drawn(sky);surroundings(sky,out)
     for t in sorted(tex):
         x=row(t) if t else None
         if x is None:continue

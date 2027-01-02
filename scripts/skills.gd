@@ -58,6 +58,7 @@ func lacks(i: int) -> String:
 	return "" if p.mana >= s.cost / 120.0 else "Not enough magicka"
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not e.pressed or e.echo or g.speaker or g.things.lock or not g.eso or not g.net.ready_to_move: return
+	if e.physical_keycode == KEY_C and g.eso.win.page == "" and not g.addons: g.eso.win.open("character"); Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; get_viewport().set_input_as_handled(); return
 	if e.physical_keycode == KEY_K and g.eso.win.page == "" and not g.addons: g.eso.win.open("skills"); Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; get_viewport().set_input_as_handled(); return
 	var i: int = [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_R].find(e.physical_keycode)
 	if i >= 0 and g.eso.win.page == "": press(i); get_viewport().set_input_as_handled()
