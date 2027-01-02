@@ -134,7 +134,7 @@ What one hears is ESO's (`scripts/sound.gd`): `content/sounds.json` says which o
 "WHOOSH1&SWORD1HAND"`, and `tools/export_sounds.py CACHE/sound SOUNDS.txt content/sounds.json` finds the files in the operator's own game and turns
 them into ogg (needs ffmpeg; move the `sounds.json` it leaves there up to `CACHE/`). `tools/surfaces.py TABLES LANG CACHE/139` writes what ground and
 models are made of, for the steps, and which weapon is a sword or an axe. Steps are heard when a foot of the picture comes down. Ours: how loud each
-kind is, how far it carries, which air belongs to snow and to caves, and which voice (a Nord's) people groan with. Not there: music, speech and the
+kind is, how far it carries, which air belongs to snow and to caves, and which voice (a Nord's) people groan with. Not there: the
 people's battle cries, which the game keeps in a compressed form of its own. The game menu (Esc) has ESO's settings window with its Audio and Camera pages (`scripts/settings.gd`, `scripts/options.gd`).
 `--hear=FILE.wav` records what comes out and lists what was played.
 
@@ -311,6 +311,7 @@ distortion and the glass-like effect materials.
 - Before anything is added that the real game has: look for it in the game's code and tables first, and do what they do. Only what the real server would send may be made up.
 - Judge looks with Forward+, not with OpenGL: the latter adds lights up differently and hides such faults.
 - People, clothes, hair, creatures and weapons have all three pictures ESO has of each: colour, bumps and shine, and the models' own normals. Dyes change the shine as well (table 81: +45 the shine's colour, +57 glow, +61 how sharp, +65 rim): that is what tells cloth from steel. Caches from before keep working, they just stay flat; `tools/skin_creatures.py OLD NEW` brings creatures up to date without touching their moves.
+- People speak with ESO's own voices: `tools/export_speech.py CACHE content content/real_quests.json content/real_quests_140.json` finds the recording of every line that can be shown (`tools/voice_files.py` tells how) and writes `cache/speech`. `tools/export_music.py CACHE` brings the music of each land, for fights, caves, the title screen and death. Both need `$WW2OGG`, the folder of a built ww2ogg (github.com/hcs64/ww2ogg, not part of this). Ours: the pause between two pieces, `CAVE` music in every cave, and the loudness against other sounds. Remarks people make in passing are matched, too (tables 94 and 26), but not used yet.
 - Start it with Vulkan or Direct3D 12 (the usual way). In the simple OpenGL way sunlit snow turns all white and water black; `renderer.txt` says which one ran.
 - ESO's correction of the whole picture (levels, contrast, saturation per place, `colorcorrection`) is not done: bright snow facing the sun can still burn out. ESO works out its weather in the client, from the clock: a region has four kinds, each with a likelihood, and there is a new draw every hour of the game.
 - It draws with Forward+ and falls back to OpenGL on graphics cards without Vulkan.

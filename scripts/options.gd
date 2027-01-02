@@ -6,10 +6,13 @@ const _C := "SI_INTERFACE_OPTIONS_CAMERA_"; const _A := "SI_AUDIO_OPTIONS_"
 const PAGES := {
 	"audio": ["SI_SETTINGSYSTEMPANEL0", [
 		["all", "SI_AUDIO_OPTIONS_GENERAL", _A + "MASTER_VOLUME", 100.0, 0.0, 100.0, 0.0, 100.0, 0],
+		["music_on", "SI_AUDIO_OPTIONS_GENERAL", _A + "MUSIC_ENABLED", true],
+		["music", "SI_AUDIO_OPTIONS_GENERAL", _A + "MUSIC_VOLUME", 70.0, 0.0, 100.0, 0.0, 100.0, 1],
 		["sound", "SI_AUDIO_OPTIONS_GENERAL", _A + "SOUND_ENABLED", true],
 		["ambient", "SI_AUDIO_OPTIONS_GENERAL", _A + "AMBIENT_VOLUME", 70.0, 0.0, 100.0, 0.0, 100.0, 1],
 		["effects", "SI_AUDIO_OPTIONS_GENERAL", _A + "SFX_VOLUME", 70.0, 0.0, 100.0, 0.0, 100.0, 1],
 		["steps", "SI_AUDIO_OPTIONS_GENERAL", _A + "FOOTSTEPS_VOLUME", 70.0, 0.0, 100.0, 0.0, 100.0, 1],
+		["speech", "SI_AUDIO_OPTIONS_GENERAL", _A + "VO_VOLUME", 70.0, 0.0, 100.0, 0.0, 100.0, 1],
 		["interface", "SI_AUDIO_OPTIONS_GENERAL", _A + "UI_VOLUME", 70.0, 0.0, 100.0, 0.0, 100.0, 1],
 		["background", "SI_AUDIO_OPTIONS_GENERAL", _A + "BACKGROUND_AUDIO", false]]],
 	"camera": ["SI_SETTINGSYSTEMPANEL2", [
@@ -40,17 +43,17 @@ static func put(key: String, to) -> void:
 	var r := row(key)
 	if r.size() > 4: to = snappedf(clampf(to, r[4], r[5]), 0.01 if r[5] < 100 else 1.0)
 	if v[key] == to: return
-	v[key] = to; if r and key in BUS or key == "sound" or key == "all": hear()
+	v[key] = to; if r and key in BUS or key in ["sound", "all", "music_on"]: hear()
 static func save() -> void:
 	if not kept: return
 	var c := ConfigFile.new(); for k in v: c.set_value("settings", k, v[k])
 	c.save(FILE)
 ## The number ESO writes beside a slider.
 static func shown(r: Array) -> String: return str(int(r[6] + (v[r[0]] - r[4]) / (r[5] - r[4]) * (r[7] - r[6]) + 0.0001 * signf(r[7])))
-const BUS := {"ambient": "Ambient", "effects": "Effects", "steps": "Steps", "interface": "Interface"}
+const BUS := {"ambient": "Ambient", "effects": "Effects", "steps": "Steps", "interface": "Interface", "speech": "Speech", "music": "Music"}
 ## Each kind of sound has its own loudness. At ESO's starting value of 70 they sound as the game's own rules say; the curve between is ours.
 static func hear() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v.all / 100.0, 0.0001))); AudioServer.set_bus_mute(0, v.all <= 0)
 	for k: String in BUS:
 		var i := AudioServer.get_bus_index(BUS[k]); if i < 0: i = AudioServer.bus_count; AudioServer.add_bus(); AudioServer.set_bus_name(i, BUS[k]); AudioServer.set_bus_send(i, "Master")
-		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v[k] / 70.0, 0.0001))); AudioServer.set_bus_mute(i, v[k] <= 0 or not v.sound)
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v[k] / 70.0, 0.0001))); AudioServer.set_bus_mute(i, v[k] <= 0 or not (v.music_on if k == "music" else v.sound))

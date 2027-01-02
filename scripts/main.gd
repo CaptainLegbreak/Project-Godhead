@@ -186,7 +186,7 @@ func _process(_d: float) -> void:
 		if q < best: best = q; near = s.name
 	net.want = p; net.way = player.yaw; net.pose = player.pose(); net.stance(int(player.crouch) | int(player.block or player.guard and player.winded) << 1 | int(player.arms != null and player.arms.drawn) << 2 | int(player.sprinting) << 3 | int(player.charge > Player.HINT) << 4)
 	place = near; _bars()
-	quests.follow(player, world); _lamps(p); if Sound.here: Sound.here.around(p, things.indoors(p), world, things.finds.humming(), _d)
+	quests.follow(player, world); _lamps(p); if Sound.here: Sound.here.around(p, things.indoors(p), world, things.finds.humming(), _d); Sound.here.score(world, things.indoors(p), player.hunted, player.hp <= 0, _d)
 	var e := Input.is_physical_key_pressed(KEY_E); var pressed := e and not e_was; e_was = e
 	if pressed and things.use(): pass
 	elif pressed and speaker and other == player: answer(0)
@@ -257,7 +257,7 @@ func _stopped(me: Dictionary) -> void:
 func farewell() -> String: return EsoUi.text("SI_INTERACT_OPTION_FLEE_ARREST", [law.answer]) if cornered else "Goodbye."
 func part() -> void:
 	if cornered: cornered = false; net.deed("flee")
-	talk.text = ""; offer = ""; speaker = ""; answers = []
+	talk.text = ""; offer = ""; speaker = ""; answers = []; Sound.hush()
 var other: Node3D  ## the one being spoken to or traded with
 var them := {}; var answers := []  ## [what the player may say, what it does], in ESO's order; "Goodbye." always comes after them
 var tales := {}  ## people's own greetings and conversations, from the player's ESO files (tools/local_quests.py)
@@ -265,7 +265,7 @@ func answer(i: int) -> void:
 	if i < answers.size(): answers[i][1].call()
 	else: part()
 func _say(text: String, a: Array) -> void:
-	words = text; answers = a; offer = a[0][0] if a else ""
+	Sound.say(other, text); words = text; answers = a; offer = a[0][0] if a else ""
 	var l := ""; for i in a.size(): l += "\n[%s]  %s" % ["E" if i == 0 else str(i + 1), a[i][0]]
 	talk.text = "%s\n%s%s" % [speaker, text, "\n" + l if l else ""]
 ## What this person can be asked at any time. Questions that belong to a quest wait for that quest.

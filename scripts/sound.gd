@@ -1,7 +1,7 @@
 class_name Sound extends Node
 ## ESO's own sounds. content/sounds.json says which of its names is heard when; tools/export_sounds.py brought the files and
 ## tools/sound_rules.py how loud ESO plays each and how it fades with distance. Of a sound made of layers only one is heard here, so all are WHOLE decibels louder (ours).
-## Without those rules (an older cache): LEVEL and REACH, which are ours. Music and speech are not here.
+## Without those rules (an older cache): LEVEL and REACH, which are ours. Speech: say. Music: tune.
 const WHOLE := 6.0; const Options := preload("res://scripts/options.gd")
 const LEVEL := {"run": -17, "sprint": -14, "walk": -21, "creep": -28, "land": -12, "fall": -8, "swing": -11, "hit": -6, "guard": -5, "draw": -13, "away": -15, "ui": -12, "air": -9, "wear": -12, "person": -7, "fire": -14, "shard": -14, "spikes": -5, "take": -14, "shoot": -7, "roll": -13, "drink": -10}
 const REACH := {"run": 18.0, "sprint": 22.0, "walk": 14.0, "creep": 6.0, "land": 20.0, "fire": 14.0, "shard": 22.0}
@@ -59,6 +59,21 @@ static func _far(p: AudioStreamPlayer3D, cam: Camera3D) -> void: p.volume_db = p
 func _process(_dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam: for p in get_tree().get_nodes_in_group("heard"): _far(p, cam)
+## ESO's own voice for these words, if it has one: speech.json knows which file, by the words as they are shown (tools/export_speech.py).
+## A new line cuts the one before it short, and so does going away.
+static var lines = null; static var mouth: AudioStreamPlayer3D
+static func say(who: Node3D, text: String) -> void:
+	if not is_instance_valid(here): return
+	if lines == null: var f := dir + "/speech.json"; lines = JSON.parse_string(FileAccess.get_file_as_string(f)) if FileAccess.file_exists(f) else {}
+	if not lines.has(text): hush(); return
+	if is_instance_valid(mouth) and mouth.playing and mouth.get_meta("says", "") == text: return  # the same words again: the server answered
+	hush(); if not is_instance_valid(who) or not who.is_inside_tree(): return
+	var s := AudioStreamOggVorbis.load_from_file("%s/speech/%d.ogg" % [dir, int(lines[text])]); if s == null: return
+	mouth = AudioStreamPlayer3D.new(); mouth.stream = s; mouth.bus = "Speech"; mouth.set_meta("says", text); mouth.unit_size = 6.0; mouth.max_db = 0; mouth.max_distance = 40; mouth.attenuation_filter_db = 0; mouth.position.y = 1.6
+	who.add_child(mouth); mouth.play(); mouth.finished.connect(mouth.queue_free); asked["say"] = asked.get("say", 0) + 1
+static func hush() -> void:
+	if is_instance_valid(mouth): mouth.queue_free()
+	mouth = null
 static func has(key: String) -> bool: return not book.is_empty() and book.files.has(key)
 ## A sound in the world, on somebody or something. One that goes round (secs) lasts that long.
 static func at(host: Node3D, key: String, secs := 0.0, more := 0.0) -> AudioStreamPlayer3D:
@@ -94,6 +109,47 @@ static func feet(who: Node3D, sk: Skeleton3D, how: String, world: GameWorld, mor
 		var y := sk.get_bone_global_pose(i).origin.y; f[side][2] = minf(f[side][2], y); var up: float = y - f[side][2]  # over the lowest it ever was
 		if up > 0.09: f[side][1] = true
 		elif up < 0.05 and f[side][1]: f[side][1] = false; if how: at(who, how + "_" + world.feel(who.global_position), 0.0, more)
+# -- music ----------------------------------------------------------------------------
+## ESO's pieces for this land and the order of their parts are its own (tools/export_music.py). Ours: how long it is quiet between two pieces, and
+## that it fades when a fight begins or ends.
+static var notes = null; var mood := ""; var band: AudioStreamPlayer; var parts: Array = []; var piece := ""; var wait := 0.0
+static func _notes() -> Dictionary:
+	if notes == null: var f := dir + "/music.json"; notes = JSON.parse_string(FileAccess.get_file_as_string(f)) if dir and FileAccess.file_exists(f) else {}
+	return notes
+## The parts of a piece in the order to play: 0 all as they stand, 1 the next one each time (here: any), 2 all shuffled, 3 one at random.
+static func order(p) -> Array:
+	if not p is Array: return [int(p)]
+	var l: Array = p[1].duplicate(); var how := int(p[0])
+	if how == 2: l.shuffle()
+	var out := []; for x in ([l.pick_random()] if how in [1, 3] else l): out.append_array(order(x))
+	return out
+## want: title, arrive, calm, fight or death. from: names of pieces to choose from.
+func tune(want: String, from: Array, dt: float) -> void:
+	if _notes().is_empty(): return
+	if want != mood:
+		var calm_next := want in ["calm", "cave"] and mood in ["fight", "death"]; mood = want; parts = []; piece = ""; wait = randf_range(15, 40) if calm_next else 1.0
+		if is_instance_valid(band): var b := band; var t := b.create_tween(); t.tween_property(b, "volume_db", -60.0, 3.0 if calm_next else 1.5); t.tween_callback(b.queue_free); band = null
+	wait -= dt; if wait > 0: return
+	if parts.is_empty():
+		if from.is_empty(): return
+		if want == "arrive" and piece: new_here = false; return
+		if want != "fight" or piece == "": var was := piece; piece = from.pick_random(); if piece == was and from.size() > 1: piece = from[(from.find(was) + 1) % from.size()]  # a fight keeps its piece
+		parts = order(notes.pieces[piece]).filter(func(q): return notes.next.has(str(q)))
+		if parts.is_empty(): wait = 5.0; return
+	var n: int = parts.pop_front(); var s := AudioStreamOggVorbis.load_from_file("%s/music/%d.ogg" % [dir, n]); wait = float(notes.next[str(n)])
+	if s:
+		band = AudioStreamPlayer.new(); band.stream = s; band.bus = "Music"; band.volume_db = -8.0; add_child(band); band.play(); band.finished.connect(band.queue_free); asked["music_" + piece] = asked.get("music_" + piece, 0) + 1
+	if parts.is_empty() and want in ["calm", "cave"]: wait += randf_range(60, 150)
+	if parts.is_empty() and want == "death": wait = 1e9
+var new_here := true; var heat := 0.0
+func score(world: GameWorld, inside_: bool, fight: bool, dead: bool, dt: float) -> void:
+	var w: Dictionary = _notes().get("worlds", {}).get(world.dir.get_file(), {}); if w.is_empty(): return
+	heat = 4.0 if fight else heat - dt  # a fight that stops for a moment goes on
+	if dead: tune("death", notes.death, dt)
+	elif heat > 0: tune("fight", notes.cave_fight if inside_ else w.fight, dt)
+	elif new_here and w.arrive:
+		tune("arrive", w.arrive, dt)
+	else: tune("calm" if not inside_ else "cave", notes.cave if inside_ else w.calm, dt)
 # -- the air --------------------------------------------------------------------------
 var air := ""; var beds: Array[AudioStreamPlayer] = []; var chirp := 6.0; var hums := {}; var soon := 0.0
 ## What a place sounds like by itself. ESO has one for every kind of land; which one is Bleakrock's is told from its name.
