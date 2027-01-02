@@ -1115,15 +1115,17 @@ func _loot(who: String) -> void:
 		while not _go(front, 0.4) and player.hp > 0: await get_tree().physics_frame
 		await wait.call(1.0); player.position.y = ch.global_position.y + 0.1; await wait.call(0.5); print("LOOT hint: ", things.hint(), "  chest ", ch.global_position.snapped(Vector3.ONE * 0.1), " logged at ", things.chests[id].pos); tries += 1; things.use(); await wait.call(0.5)
 		if not things.lock: print("LOOT refused: ", quests.news.text); await wait.call(6.0); continue
-		if tries == 1 and arg("only") == "": things.push(true); while things.lock and things.lock.get("push", false): await get_tree().physics_frame
+		if tries == 1 and arg("only") == "": things.wear = 1000; things.push(true); while things.lock and things.lock.get("push", false): await get_tree().physics_frame
 		await wait.call(0.5); if things.lock: print("LOOT after holding on too long: picks ", things.lock.picks)
 		while things.lock and not things.lock.done:
+			things.choose(things.lock.set.find(false))
 			things.push(true)
 			while things.lock and things.lock.push and not things._shaking(): await get_tree().physics_frame
 			if things.lock and things.lock.pin == 2: print("LOOT window ", eso.win.page if eso else "plain", " bench ", eso and eso.win.bench.visible); await snap.call("lock")
-			things.push(false); await wait.call(0.15)
+			things.push(false); await wait.call(0.05)
 		await wait.call(1.4); opened = not things.chests.has(id) or things.chests[id].state == 2; await snap.call("open"); said.call("chest" if opened else "missed")
-	await _visit(who); things.show_bag(who); await wait.call(0.5); await snap.call("trade"); net.deed("sell", 0, "", who); await wait.call(0.5); said.call("sold")
+	await _visit(who); things.show_bag(who); await wait.call(0.5); await snap.call("trade"); net.deed("sell", 1, quests.last.bag[-1].id if not quests.last.bag.any(func(b): return b.kind == "trophy") else "", who); await wait.call(0.5); said.call("sold")
+	print("LOOT to buy back: ", things.sold.map(func(q): return [q.id, q.count])); if things.sold: net.deed("back", things.sold[0].count, things.sold[0].id, who); await wait.call(0.5); said.call("bought back"); print("LOOT left to buy back: ", things.sold.size())
 	if things.traders[who]: net.deed("buy", 1, things.traders[who][0].id, who); await wait.call(0.5); said.call("bought")
 	things.close(); net.deed("use", 0, "heal"); await wait.call(0.5); said.call("drank"); net.deed("use", 0, "heal"); await wait.call(0.5); print("LOOT again: ", quests.news.text)
 	things.show_bag(""); await wait.call(0.3); await snap.call("bag"); get_tree().quit(0 if opened else 1)
@@ -1155,18 +1157,18 @@ func _windows(out: String) -> void:
 		things.trader = w[1]; eso.win.open(w[0]); await get_tree().process_frame; await get_tree().process_frame
 		for r in eso.win.rows.slice(1, 2): eso.win._hover(eso.win.fresh[1], r)
 		await snap.call(w[0])
-	eso.win.selling = true; eso.win.fill(); await snap.call("sell"); eso.win.shut(); eso.win.open("character"); await snap.call("character"); eso.win.shut()
+	eso.win.selling = true; eso.win._store(); eso.win.fill(); await snap.call("sell"); things.sold = [bag[1], bag[4]]; eso.win.selling = false; eso.win.back = true; eso.win._store(); eso.win.fill(); await snap.call("buyback"); eso.win.back = false; eso.win._store(); eso.win.fill(); eso.win._ask_many(eso.win.fresh[1]); eso.win._count(12); await snap.call("many"); eso.win.many.show_if(false); eso.win._menu([["Buy", func(): pass], ["Buy Multiple", func(): pass]]); await snap.call("menu"); eso.win.shut(); eso.win.open("character"); await snap.call("character"); eso.win.shut()
 	for q in [["two", [1576, 0]], ["shield", [1587, 564]], ["bow", [1567, 0]], ["staff", [1547, 0]]]:  # weapons in hand
 		player.wear(q[1] + player.wields.slice(2)); player.arms.ready_up(true, true); player.armed = 99; for k in 30: await get_tree().physics_frame
 		await snap.call(q[0])
 	quests.toggle(); await snap.call("journal"); quests.toggle(); eso.win.open("skills"); for k in 6: await get_tree().process_frame
 	await snap.call("skills"); eso.win._skill_tip(Skills.of[23806], eso.win.crafts.filter(func(c): return c.child("Slot"))[1].child("Slot")); await snap.call("skilltip"); eso.win._ask_morph(Skills.of[23806]); await snap.call("morph"); eso.win.shut()
-	things.lock = {"id": 0, "name": "Intermediate", "left": 18.0, "force": 15, "picks": 4, "level": 1, "pin": 2, "deep": 0.0, "push": false, "goal": [0.5, 0.7, 0.6, 0.4, 0.8], "set": [true, true, false, false, false], "done": false, "slide": 0.0}
+	things.lock = Things.new_lock(0, "Intermediate", [180, 10, 4], 1, "24331"); things.lock.set = [true, true, false, false, false]; things.lock.stage = [2, 4, 0, 0, 0]
 	things.chests[0] = {"node": things._chest(player.global_position + Vector3(2, 0, 0)), "state": 1, "level": 1}; eso.win.pick()
 	for k in 40: await get_tree().process_frame
-	await snap.call("lock"); things.lock.push = true; things.lock.deep = 0.6
+	await snap.call("lock"); things.lock.push = true; things.lock.stage[2] = 3; things.lock.takes[2] = 1e9; things.lock.on = 0.7
 	for k in 40: await get_tree().process_frame
-	await snap.call("lockpush"); things.lock.push = false; eso.win.snap(); await get_tree().create_timer(0.25).timeout; await snap.call("lockbreak"); get_tree().quit()
+	await snap.call("lockpush"); things.lock.push = false; things.lock.stage[2] = 0; things.lock.pause = 1.0; eso.win.snap(); await get_tree().create_timer(0.25).timeout; await snap.call("lockbreak"); get_tree().quit()
 
 ## Headless check, offline: every chest spot must leave room to stand at it, near enough for the server. --chests=1
 func _check_chests(list: Array) -> void:

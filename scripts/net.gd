@@ -136,12 +136,14 @@ func _item(b: StreamPeerBuffer) -> Dictionary:
 	return q
 signal things(chests: Array, locks: Array, traders: Dictionary)
 signal finds(list: Dictionary)
+signal asked(verb: String, number: int, item: String)
 signal did(verb: String, ok: bool, text: String, numbers: Array)
-const DEEDS := ["", "loot", "pick", "opened", "broke", "force", "leave", "use", "sell", "buy", "touch", "door", "find", "wear", "strip", "grow", "cast", "reel", "catch", "learn", "slot", "skill", "pay", "flee", "eye", "pocket", "shrine", "place"]
+const DEEDS := ["", "loot", "pick", "opened", "broke", "force", "leave", "use", "sell", "buy", "touch", "door", "find", "wear", "strip", "grow", "cast", "reel", "catch", "learn", "slot", "skill", "pay", "flee", "eye", "pocket", "shrine", "place", "back"]
 var _things := -1
 ## Loot bodies, work on a lock, drink, trade. What the number means depends on the verb: a chest, or how many.
 func deed(verb: String, number := 0, item := "", who := "") -> void:
 	if not ready_to_move: return
+	asked.emit(verb, number, item)
 	var b := _buf(); b.put_u8(DEEDS.find(verb)); b.put_u16(number); _s(b, item); _s(b, who); region.put_data(frame(0x700B, b.data_array)); inflight += 1
 func _read_things(b: StreamPeerBuffer) -> void:
 	if b.get_u8() == 0: return

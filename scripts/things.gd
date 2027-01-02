@@ -1,9 +1,14 @@
 class_name Things extends Node3D
 signal read(at: Node3D, title: String)  ## something that starts a quest
 ## Chests in the world, loot on bodies, the bag, trading and picking locks. The server decides; this shows it and asks.
-## A lock has five pins. Choose one (mouse or A/D), hold the attack button to push it down, and let go the moment it shakes.
-## Holding on too long breaks the pick. The pins are played here; the server keeps the chest, the picks and the clock.
-const PUSH := 0.8; const SHAKE := [0.5, 0.4, 0.32, 0.25]  ## how far a pin sinks in a second; how many seconds it shakes, by lock
+## A lock has five pins, by the program's own rules: held down, a pin goes from stage to stage, and one of its four stages is the right one. Let go while it is in that
+## one (it shakes) and it stays; let go before and it springs back; hold on past it and it springs back, starts anew and wears the pick, which breaks after about seven
+## of these and then takes a second to replace. Which stage is right, the chest, the picks and the clock are the server's.
+const STAGES := 4; const STAGE := 500.0  ## milliseconds a stage lasts, times:
+const QUICK := [[0.8, 0.85], [0.75, 0.8], [0.7, 0.75], [0.65, 0.7]]  ## Simple, Intermediate, Advanced, Master: each pin somewhere between
+const WHOLE := 10000; const WEAR := [1000, 2000]; const PAUSE := 1.0  ## what a new pick withstands, what a pin that springs back takes of it, the seconds after one broke
+const SEATS := [189.0, 237.0, 285.5, 328.5, 370.5]; const LEFT := 170.0; const RIGHT := 389.0  ## the middles of the pins on ESO's lock, and how far the pick can go to each side
+var wear := WHOLE; var sold := []  ## what one sold since coming in, heap by heap, and can have back for the same gold
 const BOX := Vector2(560, 330)
 var finds := Finds.new(); var net: Net; var player: Player; var world: GameWorld; var quests: QuestLog; var dir := ""
 var chests := {}; var names := []; var traders := {}; var lock := {}; var trader := ""; var win: Windows; var panel: PanelContainer; var rows: VBoxContainer; var head: Label; var board: Control; var info: Label; var keys := {}; var ghost := {}; var tasks := {}  ## what quests ask one to take, burn or open here
@@ -13,7 +18,7 @@ func build(cl: CanvasLayer, n: Net, p: Player, w: GameWorld, q: QuestLog, props:
 	var sc := ScrollContainer.new(); sc.custom_minimum_size = Vector2(560, 380); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; rows = VBoxContainer.new(); rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(rows); v.add_child(sc); panel = QuestLog.frame(cl, v)
 	board = Control.new(); board.set_anchors_and_offsets_preset(Control.PRESET_CENTER); board.visible = false; board.mouse_filter = Control.MOUSE_FILTER_IGNORE; board.draw.connect(_draw_lock); cl.add_child(board)
 	info = Label.new(); QuestLog._style(info, 19); info.position = Vector2(-BOX.x / 2, BOX.y / 2 + 8); info.custom_minimum_size.x = BOX.x; info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; board.add_child(info)
-	net.things.connect(_on_things); net.did.connect(_on_did); net.journal.connect(func(j): _on_tasks(j.get("things", [])); if shown(): _fill()); net.lost.connect(clear)
+	net.things.connect(_on_things); net.did.connect(_on_did); net.asked.connect(_on_asked); net.journal.connect(func(j): _on_tasks(j.get("things", [])); if shown(): _fill()); net.lost.connect(clear)
 	shrines = GameWorld.content(w.dir.get_file()).get("shrines", []); add_child(finds); finds.build(n, p, w, props); _lay_spikes(GameWorld.content(w.dir.get_file()).get("spikes", []))
 	if FileAccess.file_exists(w.dir + "/doors.json"): for e in JSON.parse_string(FileAccess.get_file_as_string(w.dir + "/doors.json")): doors[int(e.id)] = e.ends
 	for e in GameWorld.content(w.dir.get_file()).get("doors", []):
@@ -191,7 +196,18 @@ func _near_shrine() -> String:
 	return ""
 func _say(s: String) -> void: quests.news.text = s; quests.fade = 3.0
 const HEARD := {"loot": "loot", "use": "drink", "catch": "take", "door": "door", "pocket": "pocket_good", "touch": "take", "pick": "pick", "broke": "snap", "force": "force", "opened": "unlocked", "buy": "buy", "sell": "sell", "wear": "wear_medium", "strip": "wear_light", "slot": "slot", "learn": "learn", "grow": "learn", "pay": "fined"}
+var deals := []
+func _on_asked(verb: String, number: int, item: String) -> void:
+	if verb == "back": deals.append([{"id": item, "count": number}])
+	elif verb == "sell":
+		var q := []; for b in quests.last.get("bag", []): if b.id == item or item == "" and b.kind == "trophy" and not b.id.ends_with("~"): var c: Dictionary = b.duplicate(); c.count = mini(number, b.count) if item else b.count; q.append(c)
+		deals.append(q)
 func _on_did(verb: String, ok: bool, text: String, n: Array) -> void:
+	if verb in ["sell", "back"] and deals:
+		var q: Array = deals.pop_front()
+		if ok and verb == "sell": sold.append_array(q)
+		elif ok: for i in sold.size(): if sold[i].id == q[0].id and sold[i].count == q[0].count: sold.remove_at(i); break
+		if win and shown(): win.fill()
 	if verb == "cast": finds.on_cast(ok, n)
 	if ok and HEARD.has(verb): Sound.ui(HEARD[verb])
 	elif not ok and not verb in ["leave", "eye", "skill"]: Sound.ui("caught" if verb == "pocket" else "error")
@@ -217,40 +233,61 @@ func _on_did(verb: String, ok: bool, text: String, n: Array) -> void:
 		"touch": if player.anim and player.is_on_floor(): player.act("Pickup", 1.0)
 		"pick":
 			var id := _near_chest(); if not id: net.deed("leave", 0); return
-			lock = {"id": id, "name": text, "left": n[0] / 10.0, "force": n[1], "picks": n[2], "level": chests[id].level, "pin": 0, "deep": 0.0, "push": false, "goal": [], "set": [false, false, false, false, false], "done": false, "slide": 0.0}
-			for i in 5: lock.goal.append(randf_range(0.35, 0.85))
+			lock = new_lock(id, text.get_slice("|", 0), n, chests[id].level, text.get_slice("|", 1))
 			board.visible = win == null; player.busy = "Pick"; player.crouch = false; var d: Vector3 = chests[id].node.global_position - player.global_position; player.yaw = atan2(-d.x, -d.z)
 			if win: win.pick()
 		"broke", "force":
-			if n[0] == 1: _close_lock(); return
-			_say(text)
-			if win and lock: win.snap()
-			if lock: lock.picks = n[2]; if n[2] == 0: _close_lock()
+			if verb == "force" and n[0] != 1: _say(text)
+			if n[0] == 1 or verb == "force": _close_lock(); return
+			if lock: lock.picks = n[2]; if n[2] == 0: _say(text); _close_lock()
 		"opened": _close_lock()
 # -- picking --------------------------------------------------------------------------
 func _close_lock() -> void:
 	lock = {}; board.visible = false
 	if win: win.unlock()
 	if player: player.busy = ""
+static func new_lock(id: int, title: String, n: Array, level: int, right: String) -> Dictionary:
+	var l := {"id": id, "name": title, "left": n[0] / 10.0, "force": n[1], "picks": n[2], "level": level, "pin": 2, "push": false, "set": [false, false, false, false, false], "stage": [0, 0, 0, 0, 0], "right": [], "takes": [], "on": 0.0, "pause": 0.0, "done": false, "at": lerpf(LEFT, RIGHT, 0.53)}
+	for i in 5: l.right.append(clampi(int(right.substr(i, 1)), 1, STAGES) if right.length() == 5 else randi_range(1, STAGES)); var q: Array = QUICK[clampi(level, 0, 3)]; l.takes.append(randf_range(q[0], q[1]) * STAGE)
+	return l
 func push(on: bool) -> void:
-	if not lock or lock.done or lock.set[lock.pin]: return
-	if not on and lock.push:
-		Sound.ui("set" if _shaking() else "back")
-		if _shaking(): lock.set[lock.pin] = true; for i in 5: if not lock.set[i]: lock.pin = i; break
-		if not lock.set.has(false): lock.done = true; net.deed("opened", lock.id)
-	lock.push = on; lock.deep = 0.0; lock.over = 0.0
-func _shaking() -> bool: return lock.deep >= lock.goal[lock.pin]
-func choose(i: int) -> void: if lock and not lock.push: lock.pin = clampi(i, 0, 4); Sound.ui("pin")
+	if not lock or lock.done or on == lock.push: return
+	if on:
+		if lock.set[lock.pin] or lock.pause > 0: return
+		lock.push = true; lock.on = 0.0; Sound.ui("pin"); return
+	lock.push = false; var i: int = lock.pin
+	if lock.stage[i] == lock.right[i]: lock.set[i] = true; Sound.ui("set")
+	else: lock.stage[i] = 0; if lock.pause <= 0: Sound.ui("back")
+	if not lock.set.has(false): lock.done = true; net.deed("opened", lock.id)
+## The pin is in its right stage: let go!
+func _shaking() -> bool: return lock.push and lock.stage[lock.pin] == lock.right[lock.pin]
+## How hard it shakes, 0 to 1: it grows until the pin springs back.
+func stress() -> float: return lock.on if _shaking() else 0.0
+func _press(dt: float) -> void:
+	lock.pause = maxf(0, lock.pause - dt); if not lock.push or lock.pause > 0: return
+	var i: int = lock.pin; var was := stress(); lock.on += dt * 1000 / lock.takes[i]
+	if lock.on >= 1:
+		lock.on -= 1
+		if lock.stage[i] != lock.right[i]: lock.stage[i] += 1
+		else:
+			lock.stage[i] = 0; var w := randi_range(WEAR[0], WEAR[1])
+			if w < wear: wear -= w; Sound.ui("back")
+			else: wear = WHOLE; lock.push = false; lock.pause = PAUSE; net.deed("broke", lock.id); if win: win.snap()
+	elif was <= 0.2 and stress() > 0.2: Sound.ui("stress")
+## The pick goes where the mouse goes; the nearest pin is the one it will push.
+func slide(x: float) -> void:
+	if not lock or lock.push or lock.pause > 0: return
+	lock.at = clampf(lock.at + x, LEFT, RIGHT); var best := 0
+	for i in 5: if absf(SEATS[i] - lock.at) < absf(SEATS[best] - lock.at): best = i
+	lock.pin = best
+func choose(i: int) -> void: slide(SEATS[clampi(i, 0, 4)] - lock.at if lock else 0.0)
 func _input(e: InputEvent) -> void:
 	if not lock: return
 	if e is InputEventMouseMotion:
-		lock.slide += e.relative.x
-		if absf(lock.slide) > 45: choose(lock.pin + int(signf(lock.slide))); lock.slide = 0.0
+		slide(e.relative.x * (win.root.size.x / get_viewport().get_visible_rect().size.x if win else 1.0))
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT: push(e.pressed)
 	elif e is InputEventKey and e.pressed and not e.echo:
-		if e.physical_keycode == KEY_A: choose(lock.pin - 1)
-		elif e.physical_keycode == KEY_D: choose(lock.pin + 1)
-		elif e.physical_keycode == (KEY_R if win else KEY_F): net.deed("force", lock.id)
+		if e.physical_keycode == (KEY_R if win else KEY_F): net.deed("force", lock.id)
 		elif e.keycode in [KEY_ESCAPE, KEY_ALT]: net.deed("leave", lock.id); _close_lock()
 		elif e.physical_keycode == KEY_E: return  # main asks use()
 	get_viewport().set_input_as_handled()
@@ -258,12 +295,9 @@ func _process(dt: float) -> void:
 	_watch(dt)
 	if lock:
 		lock.left -= dt
-		if lock.push:
-			if _shaking() and lock.get("over", 0.0) == 0.0: Sound.ui("stress")
-			lock.deep += PUSH * dt * (1.0 if not _shaking() else 0.0); lock.over = lock.get("over", 0.0) + dt if _shaking() else 0.0
-			if lock.over > SHAKE[mini(lock.level, 3)]: lock.push = false; lock.deep = 0.0; lock.over = 0.0; lock.goal[lock.pin] = randf_range(0.35, 0.85); net.deed("broke", lock.id)
+		_press(dt)
 		if lock.left <= 0 and not lock.done: _say("Out of time"); net.deed("leave", lock.id); _close_lock(); return
-		info.text = "%s lock     %.0f s     Lockpicks: %d\nMouse or A/D: choose a pin   Hold click: push, let go when it shakes\nF: force it (%s)   E: leave" % [lock.name, ceilf(lock.left), lock.picks, "%d%%, costs a pick" % lock.force if lock.force else "no chance"]; board.queue_redraw()
+		info.text = "%s lock     %.0f s     Lockpicks: %d\nMouse: choose a pin   Hold click: push, let go when it shakes\nF: force it (%s)   E: leave" % [lock.name, ceilf(lock.left), lock.picks, "%d%%, costs a pick" % lock.force if lock.force else "no chance"]; board.queue_redraw()
 	if shown() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and DisplayServer.get_name() != "headless": close()  # clicked back into the world
 	for q in [[KEY_I if not get_parent().addons else 0, "bag"], [KEY_1 if not win else 0, "heal"], [KEY_2 if not win else 0, "vigor"]]:
 		var on := Input.is_physical_key_pressed(q[0]); var fresh: bool = on and not keys.get(q[0], false); keys[q[0]] = on
@@ -275,12 +309,12 @@ func _draw_lock() -> void:
 	if not lock: return
 	var r := Rect2(-BOX / 2, BOX); board.draw_rect(r, Color(0.07, 0.06, 0.05, 0.9)); board.draw_rect(r, Color("8a7440"), false, 3)
 	for i in 5:
-		var x := -200.0 + i * 100; var on: bool = i == lock.pin; var deep: float = lock.goal[i] if lock.set[i] else (lock.deep if on and lock.push else 0.0); var shake := randf_range(-4, 4) if on and lock.push and _shaking() else 0.0
+		var x := -200.0 + i * 100; var on: bool = i == lock.pin; var deep: float = (lock.stage[i] + (lock.on if on and lock.push else 0.0)) / (STAGES + 1); var shake := randf_range(-4, 4) if on and lock.push and _shaking() else 0.0
 		board.draw_rect(Rect2(x - 24, -130, 48, 230), Color(0.02, 0.02, 0.02)); board.draw_rect(Rect2(x - 24, -130, 48, 230), Color("c9a94f") if on else Color("4a4030"), false, 2)
 		var y := -110 + deep * 130
 		for k in 6: var ys: float = y + 78 + (100 - y - 78) * (k + 0.5) / 6; board.draw_line(Vector2(x - 14 + 28 * (k % 2), ys - 6), Vector2(x + 14 - 28 * (k % 2), ys + 6), Color("6d6a62"), 2)
 		board.draw_rect(Rect2(x - 16 + shake, y, 32, 78), Color("d8b355") if lock.set[i] else Color("b9b4a6")); board.draw_circle(Vector2(x + shake, y + 78), 16, Color("d8b355") if lock.set[i] else Color("b9b4a6"))
-	var px: float = -200.0 + lock.pin * 100; var py: float = -112 + lock.deep * 130 * float(lock.push); board.draw_line(Vector2(-BOX.x / 2 - 60, py - 16), Vector2(px, py - 4), Color("9fa6ad"), 5); board.draw_line(Vector2(px, py - 4), Vector2(px, py + 6), Color("9fa6ad"), 5)
+	var px: float = -200.0 + lock.pin * 100; var py: float = -112 + (lock.stage[lock.pin] + lock.on) / (STAGES + 1) * 130 * float(lock.push); board.draw_line(Vector2(-BOX.x / 2 - 60, py - 16), Vector2(px, py - 4), Color("9fa6ad"), 5); board.draw_line(Vector2(px, py - 4), Vector2(px, py + 6), Color("9fa6ad"), 5)
 	board.draw_rect(Rect2(-240, 130, 480.0 * clampf(lock.left / 25.0, 0, 1), 8), Color("b3502a") if lock.left < 5 else Color("8a7440"))
 # -- bag and trade --------------------------------------------------------------------
 func show_bag(who: String) -> void:

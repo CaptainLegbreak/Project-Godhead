@@ -10,9 +10,9 @@ const SLOTS := [["Head", "head", "head", 0], ["Shoulder", "shoulders", "shoulder
 	["Costume", "", "costume", 10], ["Neck", "neck", "neck", 1], ["Ring1", "ring", "ring", 11], ["Ring2", "ring2", "ring", 12], ["MainHand", "main", "mainhand", 4], ["OffHand", "off", "offhand", 5], ["Poison", "", "poison", 13], ["BackupMain", "", "", 20], ["BackupOff", "", "", 21], ["BackupPoison", "", "", 14]]
 static var _icons := {}
 var atlas: Atlas; var order := "name"; var down := false; var arrows := []
-var h: Hud; var root: EsoUi.Root; var page := ""; var kind := 0; var selling := false; var first := 0; var over := {}; var rows: Array = []; var fresh: Array = []; var keys: Array = []
+var h: Hud; var root: EsoUi.Root; var page := ""; var kind := 0; var selling := false; var back := false; var buyback: EsoUi.El; var many: EsoUi.El; var menu_: EsoUi.El; var wanted := 1; var dear := {}; var first := 0; var over := {}; var rows: Array = []; var fresh: Array = []; var keys: Array = []
 var bg: EsoUi.El; var wide: EsoUi.El; var bag: EsoUi.El; var shop: EsoUi.El; var log_: EsoUi.El; var tip: EsoUi.El; var strip: EsoUi.El; var top: EsoUi.El; var bench: EsoUi.El; var left: EsoUi.El; var doll: EsoUi.El; var sums: EsoUi.El; var sheet: EsoUi.El; var half: EsoUi.El; var rise: EsoUi.El; var side := {}; var tabs := {}; var modes := {}; var picked := ""; var head: EsoUi.El; var folded := {}; var search: LineEdit
-var broke := -1.0; var where := 0.0; var lean := []; var sunk := [0.0, 0.0, 0.0, 0.0, 0.0]; var last := {}
+var broke := -1.0; var where := 0.0; var lean := []; var sunk := [0.0, 0.0, 0.0, 0.0, 0.0]
 static func icon(id: String) -> Texture2D:
 	id = id.trim_suffix("~")  # stolen goods look like any other
 	if not _icons.has(id): var i := Dds.image("%s/icons/%s.dds" % [EsoUi.dir, id]); _icons[id] = ImageTexture.create_from_image(i) if i else EsoUi.picture("EsoUI/Art/Inventory/inventory_tabIcon_misc_up.dds")
@@ -23,17 +23,18 @@ func _in(e: EsoUi.El) -> EsoUi.El: e.visible = false; return e
 func build(hud: Hud) -> void:
 	h = hud; root = h.root
 	bg = _in(EsoUi.make(root, "ZO_SharedRightPanelBackground")); wide = _in(EsoUi.make(root, "ZO_RightFootPrintBackground")); var tree := EsoUi.make(root, "ZO_TreeUnderlay", "WinTree", wide); tree.visible = true
-	bag = _in(EsoUi.make(root, "ZO_PlayerInventory")); shop = _in(EsoUi.make(root, "ZO_StoreWindow"))
+	bag = _in(EsoUi.make(root, "ZO_PlayerInventory")); shop = _in(EsoUi.make(root, "ZO_StoreWindow")); buyback = _in(EsoUi.make(root, "ZO_BuyBack"))
 	bag.place_at([{"point": "TOPLEFT", "relativeTo": String(bg.name), "offsetY": 50}, {"point": "BOTTOMLEFT", "relativeTo": String(bg.name), "relativePoint": "BOTTOMLEFT", "offsetY": -30}])  # room for the title, as in ESO's layout with a title bar
-	for w in [bag, shop]:
+	for w in [bag, shop, buyback]:
 		for n in ["SearchFiltersSubTabs", "Empty", "ListLandingArea", "ListSellToVendorArea", "SortByStatus", "SortByTraitInfo", "SortBySellInformation", "InfoBarAltFreeSlots", "InfoBarAltMoney", "InfoBarBuyBagSpace", "InfoBarCurrency1", "InfoBarCurrency2", "ListScrollBar"]: if w.child(n): w.child(n).visible = false
 		for q in [["SortByNameName", "SI_INVENTORY_SORT_TYPE_NAME", "LEFT"], ["SortByPriceName", "SI_INVENTORY_SORT_TYPE_PRICE", "RIGHT"]]: var l: EsoUi.El = w.child(q[0]); l.words = EsoUi.text(q[1]); _own(l, "horizontalAlignment", q[2]); _own(l, "verticalAlignment", "CENTER"); var by: String = "name" if q[2] == "LEFT" else "value"; var ar := EsoUi.add(root, l.get_parent(), l.name + "Arrow", "Texture", {}, 16, 16, [{"point": q[2], "relativeTo": String(l.name), "relativePoint": q[2], "offsetX": (l.measure(0).x + 4) * (1 if q[2] == "LEFT" else -1)}]); arrows.append([ar, by]); EsoUi.click(l, func(): down = not down if order == by else false; order = by; fill())
 		var li: EsoUi.El = w.child("List"); li.mouse_filter = Control.MOUSE_FILTER_PASS; li.gui_input.connect(_wheel); w.mouse_filter = Control.MOUSE_FILTER_STOP
-	_own(bag.child("SearchFilters"), "resizeToFitDescendents", "false"); bag.child("SearchFilters").want = Vector2(530, 28); bag.child("SearchFilters").place_at([{"point": "TOPRIGHT", "relativeTo": "ZO_PlayerInventoryFilterDivider", "relativePoint": "BOTTOMRIGHT", "offsetX": -12, "offsetY": 5}])
+	for w in [bag, buyback]: var sf: EsoUi.El = w.child("SearchFilters"); _own(sf, "resizeToFitDescendents", "false"); sf.want = Vector2(530, 28); sf.place_at([{"point": "TOPRIGHT", "relativeTo": String(w.name) + "FilterDivider", "relativePoint": "BOTTOMRIGHT", "offsetX": -12, "offsetY": 5}])
 	search = LineEdit.new(); search.placeholder_text = EsoUi.text("SI_ITEM_FILTER_BY_TEXT"); search.flat = true; search.context_menu_enabled = false; search.add_theme_font_override("font", EsoUi.font("ZoFontGame")[0]); search.add_theme_font_size_override("font_size", EsoUi.font("ZoFontGame")[1]); search.add_theme_color_override("font_color", Color("c5c29e")); search.add_theme_color_override("font_placeholder_color", Color("8a8870"))
 	for n in ["normal", "focus"]: search.add_theme_stylebox_override(n, StyleBoxEmpty.new())
 	search.z_index = 3000; search.z_as_relative = false; bag.child("SearchFiltersTextSearch").add_child(search); search.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); search.offset_left = 6; search.text_changed.connect(func(_t): first = 0; fill())
 	for w in [bag, shop]: _tabs(w, TABS.map(func(t): return ["EsoUI/Art/Inventory/inventory_tabIcon_%s" % t[0], t[1] if t[1] else NAMES[t[2]] + "s"]), func(i): kind = i; first = 0; fill())
+	_tabs(buyback, [["EsoUI/Art/Vendor/vendor_tabIcon_buyBack", "SI_STORE_MODE_BUY_BACK"]], func(_i): fill()); _many()
 	_journal(); _worn(); _craft(); _tip(); _bars(); _lock(); atlas = Atlas.new(); add_child(atlas); atlas.build(self)
 # -- shared parts ---------------------------------------------------------------------
 ## ESO's round picture buttons: the chosen one is larger and lit, and its name stands beside them. Every row of them is made here: the
@@ -60,10 +61,10 @@ func _bars() -> void:
 	EsoUi.add(root, top, top.name + "Tabs", "Control", {"tier": "MEDIUM"}, 0, 0, [{"point": "TOP", "offsetY": 22}])
 	_tabs(top, MENU.map(func(q): return ["EsoUI/Art/MainMenu/menuBar_" + q[0], "", q.size() > 1]), func(i): _switch(MENU[i][1]), 48, 51, 64)
 	# what a window is showing, at the top right of every page
-	for q in [["bag", [["EsoUI/Art/Inventory/inventory_tabIcon_items", "SI_INVENTORY_MODE_ITEMS"]]], ["trade", [["EsoUI/Art/Vendor/vendor_tabIcon_buy", "SI_STORE_MODE_BUY"], ["EsoUI/Art/Vendor/vendor_tabIcon_sell", "SI_STORE_MODE_SELL"]]], ["journal", [["EsoUI/Art/Journal/journal_Quests_tabIcon", "SI_JOURNAL_MENU_QUESTS"]]]]:
+	for q in [["bag", [["EsoUI/Art/Inventory/inventory_tabIcon_items", "SI_INVENTORY_MODE_ITEMS"]]], ["trade", [["EsoUI/Art/Vendor/vendor_tabIcon_buy", "SI_STORE_MODE_BUY"], ["EsoUI/Art/Vendor/vendor_tabIcon_sell", "SI_STORE_MODE_SELL"], ["EsoUI/Art/Vendor/vendor_tabIcon_buyBack", "SI_STORE_MODE_BUY_BACK"]]], ["journal", [["EsoUI/Art/Journal/journal_Quests_tabIcon", "SI_JOURNAL_MENU_QUESTS"]]]]:
 		var spot := [{"point": "TOPRIGHT", "relativeTo": String(bg.name), "relativePoint": "TOPRIGHT", "offsetX": -40, "offsetY": -10}] if q[0] == "bag" else [{"point": "RIGHT", "relativeTo": "GuiRoot", "offsetX": -40, "offsetY": -340}]  # the bag has a row of kinds beneath
 		var m := _in(EsoUi.add(root, root, "Mode" + q[0], "Control", {"tier": "MEDIUM"}, 0, 0, [])); modes[q[0]] = m
-		_tabs(m, q[1], func(i): selling = i == 1; first = 0; fill(), 52, 51, 64, spot)
+		_tabs(m, q[1], func(i): selling = i == 1; back = i == 2; first = 0; kind = 0; _store(); fill(), 52, 51, 64, spot)
 		if q[0] != "journal": var d := EsoUi.make(root, "ZO_WideHorizontalDivider", m.name + "Line", m); d.visible = true; d.place_at([{"point": "RIGHT", "relativeTo": m.name + "Tabs", "relativePoint": "RIGHT", "offsetX": 27, "offsetY": 28}])
 func _switch(to: String) -> void:
 	if to == page or to == "map" and not atlas.ready(): return
@@ -85,9 +86,9 @@ func _keys(list: Array) -> void:
 		for e in [l, k]: EsoUi.click(e, q[2]); e.z_index = 1800
 func open(what: String) -> void:
 	Sound.ui(what)
-	page = what; first = 0; over = {}; kind = 0; selling = what == "trade" and h.g.things.traders.get(h.g.things.trader, []).is_empty(); search.text = ""
+	page = what; first = 0; over = {}; kind = 0; back = false; selling = what == "trade" and h.g.things.traders.get(h.g.things.trader, []).is_empty(); search.text = ""
 	var menu := what in ["bag", "journal", "character", "skills", "map"]; bg.show_if(what in ["bag", "trade"]); wide.show_if(what in ["journal", "skills"]); craft.show_if(what == "skills"); grip = 0; half.show_if(what == "character"); for e in [left, doll]: e.show_if(what in ["bag", "character"])
-	sums.show_if(what == "bag"); sheet.show_if(what == "character"); rise.show_if(what in ["bag", "character"]); bag.show_if(what == "bag"); shop.show_if(what == "trade"); log_.show_if(what == "journal"); head.show_if(what == "journal"); strip.show_if(true); top.show_if(menu); tip.show_if(false)
+	sums.show_if(what == "bag"); sheet.show_if(what == "character"); rise.show_if(what in ["bag", "character"]); _store(); log_.show_if(what == "journal"); head.show_if(what == "journal"); strip.show_if(true); top.show_if(menu); tip.show_if(false)
 	for n in modes: modes[n].show_if(n == what)
 	atlas.show_if(what == "map")
 	_paint(top, maxi(0, MENU.find_custom(func(q): return q.size() > 1 and q[1] == what)))
@@ -95,10 +96,11 @@ func open(what: String) -> void:
 	fill()
 func shut() -> void:
 	if page and page != "lock": Sound.ui(page + "_shut")
-	page = ""; over = {}; craft.show_if(false); _ask_morph({}); for e in modes.values() + [left, doll, sums, sheet, half, rise, bg, wide, bag, shop, log_, head, strip, top, tip, bench]: e.show_if(false)
+	page = ""; over = {}; craft.show_if(false); _ask_morph({}); for e in modes.values() + [left, doll, sums, sheet, half, rise, bg, wide, bag, shop, log_, head, strip, top, tip, bench, buyback, many, menu_]: e.show_if(false)
 	search.release_focus(); atlas.show_if(false)
 ## Closes whatever is open and gives the mouse back to the game.
 func leave() -> void:
+	if many.visible: many.show_if(false); return
 	if page in ["bag", "trade"]: h.g.things.close()
 	else: shut(); Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 func _input(e: InputEvent) -> void:
@@ -129,16 +131,22 @@ func fill() -> void:
 	if page == "skills": _lines(); return
 	if page in ["bag", "character"]: _dress(j)
 	if page == "character": return
-	var t: Things = h.g.things; var w := bag if page == "bag" else shop; _paint(w, kind); _paint(modes[page], int(selling))
+	var t: Things = h.g.things; var w := _list(); _paint(modes[page], 2 if back else int(selling))
 	var room: bool = j.room[0] < j.room[1]; w.child("InfoBarFreeSlots").words = EsoUi.text("SI_INVENTORY_BACKPACK_REMAINING_SPACES" if room else "SI_INVENTORY_BACKPACK_COMPLETELY_FULL", j.room); _coins(w.child("InfoBarMoney"), j.gold, true)
 	fresh = []
-	if page == "trade" and not selling:
+	if back: fresh = t.sold.filter(func(b): return not search.text or search.text.to_lower() in b.name.to_lower())
+	elif page == "trade" and not selling:
 		for q in t.traders.get(t.trader, []): fresh.append({"id": q.id, "name": q.name, "text": q.text, "kind": "potion" if q.id in ["heal", "vigor", "spark"] else "bait" if q.id == "simplebait" else "tool", "count": 1, "value": q.price})
 	else:
 		for b in j.bag:
-			if page != "bag" or not search.text or search.text.to_lower() in b.name.to_lower(): fresh.append(b)
-	if kind > 0: fresh = fresh.filter(func(b): return sort_of(b) == TABS[kind][2])
-	fresh.sort_custom(func(a, b): return (b if down else a)[order] < (a if down else b)[order] if a[order] != b[order] else a.name < b.name); _rows(w)
+			if not search.text or search.text.to_lower() in b.name.to_lower(): fresh.append(b)
+	if w == shop: _only(w, fresh)
+	if w != buyback:
+		_paint(w, kind)
+		if kind > 0: fresh = fresh.filter(func(b): return sort_of(b) == TABS[kind][2])
+	else: _paint(w, 0)
+	var worth := func(q): return q.value * q.count if order == "value" else q.name.to_lower()
+	fresh.sort_custom(func(a, b): var x = worth.call(b if down else a); var y = worth.call(a if down else b); return x < y if x != y else a.name < b.name); _rows(w)
 	for q in arrows: q[0].show_if(q[1] == order); q[0].pic = EsoUi.picture("EsoUI/Art/Miscellaneous/list_sort%s.dds" % ("Down" if down else "Up")); q[0].queue_redraw()
 	if over and not over.has("at"): for q in fresh: if q.id == over.id: _hover(q, null); return
 	_hover({}, null)
@@ -156,7 +164,7 @@ func _rows(w: EsoUi.El) -> void:
 		for x in ["Status", "TraitInfo", "SellInformation", "ItemCondition", "ButtonCooldown"]: if r.child(x): r.child(x).visible = false
 		if q.id.ends_with("~"): var mark := EsoUi.add(root, r, r.name + "Hot", "Texture", {"level": "30"}, 32, 32, [{"point": "LEFT", "offsetX": 0}]); mark.pic = EsoUi.picture("EsoUI/Art/Inventory/inventory_stolenItem_icon.dds"); mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		r.child("ButtonIcon").pic = icon(q.id); r.child("ButtonStackCount").words = str(q.count) if q.count > 1 else ""; r.child("Name").words = q.name; r.child("Name").tint = Color.WHITE if q.kind != "trophy" or q.value >= 20 else Color("c3c3c3")
-		_coins(r.child("SellPriceText"), q.value * (q.count if page != "trade" or selling else 1), page != "trade" or selling or j.gold >= q.value)
+		_coins(r.child("SellPriceText"), q.value * (q.count if page != "trade" or selling or back else 1), page != "trade" or selling or j.gold >= q.value * (q.count if back else 1))
 		_still(r); r.mouse_filter = Control.MOUSE_FILTER_STOP; r.child("Highlight").modulate.a = 1.0 if over and over.id == q.id else 0.0
 		r.mouse_entered.connect(func(): _hover(q, r)); r.gui_input.connect(func(e): _press(e, q))
 	var bar: EsoUi.El = root.find(w.name + "Thumb")
@@ -167,14 +175,56 @@ func _rows(w: EsoUi.El) -> void:
 func _still(e: EsoUi.El) -> void:
 	for c in e.get_children(): if c is EsoUi.El: c.mouse_filter = Control.MOUSE_FILTER_IGNORE; _still(c)
 func _wheel(e: InputEvent) -> void:
-	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: first += 1 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1; _rows(bag if page == "bag" else shop)
+	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: first += 1 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1; _rows(_list())
 func _press(e: InputEvent, q: Dictionary) -> void:
 	_wheel(e)
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT and page == "trade" and not selling and not back: over = q; _menu([[EsoUi.text("SI_ITEM_ACTION_BUY"), act], [EsoUi.text("SI_ITEM_ACTION_BUY_MULTIPLE"), _ask_many.bind(q)]]); return
+	if e is InputEventMouseButton and e.pressed: menu_.show_if(false)
 	if e is InputEventMouseButton and e.pressed and (e.button_index == MOUSE_BUTTON_LEFT and e.double_click or e.button_index == MOUSE_BUTTON_RIGHT): over = q; act()
+## Which list is on the screen: a trader buys from ESO's own bag window, sells from the store's, and gives back what one sold by mistake from a third.
+func _list() -> EsoUi.El: return buyback if page == "trade" and back else bag if page == "bag" or page == "trade" and selling else shop
+func _store() -> void:
+	for w in [bag, shop, buyback]: w.show_if(page in ["bag", "trade"] and w == _list())
+	many.show_if(false); menu_.show_if(false)
+	var box: EsoUi.El = (buyback if back else bag).child("SearchFiltersTextSearch")
+	if box and search.get_parent() != box: search.reparent(box, false); search.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); search.offset_left = 6
+## A store shows only the kinds it has.
+func _only(w: EsoUi.El, what: Array) -> void:
+	var list: Array = tabs[w].list; var n := 0
+	for i in list.size():
+		var on: bool = i == 0 or what.any(func(b): return sort_of(b) == TABS[i][2]); list[i].show_if(on)
+		if on: n += 1
+	var k := 0
+	for i in list.size(): if list[i].visible: list[i].place_at([{"point": "CENTER", "relativePoint": "RIGHT", "offsetX": -tabs[w].large / 2 - 38.0 * (n - 1 - k)}]); k += 1
+	w.child("Tabs").want.x = tabs[w].large + 38.0 * (n - 1)
+## ESO's small menu under the right mouse button.
+func _menu(list: Array) -> void:
+	for c in menu_.get_children(): if c is EsoUi.El and String(c.name).begins_with("Pick"): EsoUi.drop(c)
+	var at := root.get_local_mouse_position(); menu_.want = Vector2(180, 16 + 26 * list.size()); menu_.place_at([{"point": "TOPLEFT", "relativeTo": "GuiRoot", "relativePoint": "TOPLEFT", "offsetX": minf(at.x, root.size.x - 190), "offsetY": at.y}])
+	for i in list.size():
+		var l := EsoUi.label(menu_, "Pick%d_%d" % [i, randi()], "ZoFontGame", "c5c29e", 160, "LEFT", [{"point": "TOPLEFT", "offsetX": 10, "offsetY": 9 + 26 * i}], list[i][0]); l.mouse_entered.connect(func(): l.tint = Color.WHITE); l.mouse_exited.connect(func(): l.tint = Color("c5c29e")); EsoUi.click(l, func(): menu_.show_if(false); list[i][1].call())
+	menu_.show_if(true)
+func _many() -> void:
+	menu_ = _in(EsoUi.make(root, "ZO_DefaultBackdrop", "TradeMenu")); menu_.set_meta("tier", 3); menu_.z_index = 3900; menu_.mouse_filter = Control.MOUSE_FILTER_STOP
+	many = _in(EsoUi.make(root, "ZO_BuyMultipleDialog")); many.place_at([{"point": "CENTER", "relativeTo": "GuiRoot", "offsetY": -55}]); many.mouse_filter = Control.MOUSE_FILTER_STOP
+	many.child("Title").words = EsoUi.text("SI_PROMPT_TITLE_BUY_MULTIPLE")
+	for q in [["SpinnerIncrease", 1], ["SpinnerDecrease", -1]]: if many.child(q[0]): EsoUi.click(many.child(q[0]), func(): _count(wanted + q[1] * (10 if Input.is_key_pressed(KEY_SHIFT) else 1)))
+	EsoUi.label(many, "ManyCount", "ZoFontGame", "ffffff", 32, "CENTER", [{"point": "CENTER", "relativeTo": String(many.child("Spinner").name)}])
+	for q in [["E", "SI_DIALOG_PURCHASE", 30, _buy_many], ["Alt", "SI_DIALOG_CANCEL", 190, func(): many.show_if(false)]]:
+		var k := EsoUi.label(many, "ManyKey" + q[0], "ZoFontKeybindStripKey", "ffffff", 0, "LEFT", [{"point": "BOTTOMLEFT", "offsetX": q[2], "offsetY": -14}], "[%s]" % q[0]); EsoUi.click(EsoUi.label(many, "ManyDo" + q[0], "ZoFontKeybindStripDescription", "c5c29e", 0, "LEFT", [{"point": "LEFT", "relativeTo": String(k.name), "relativePoint": "RIGHT", "offsetX": 8}], EsoUi.text(q[1])), q[3])
+	many.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: _count(wanted + (1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1)))
+func _ask_many(q: Dictionary) -> void: dear = q; many.show_if(true); many.child("SlotIcon").pic = icon(q.id); _count(1)
+## At least one, if only to be told why not; at most what the gold is good for, and 999.
+func _count(n: int) -> void:
+	wanted = clampi(n, 1, clampi(int(h.g.quests.last.gold) / maxi(1, int(dear.value)), 1, 999)); root.find("ManyCount").words = str(wanted)
+	_coins(many.child("Currency"), wanted * int(dear.value), h.g.quests.last.gold >= wanted * dear.value); root.dirty = true
+func _buy_many() -> void: h.g.net.deed("buy", wanted, dear.id, h.g.things.trader); many.show_if(false)
 ## What E does to the thing under the mouse. False when there is nothing to do, and E closes the window.
 func act() -> bool:
+	if many.visible: _buy_many(); return true
 	if page == "" or not over: return false
 	var n: Net = h.g.net; var t: Things = h.g.things
+	if page == "trade" and back: n.deed("back", over.count, over.id, t.trader); return true
 	if page == "trade": n.deed("sell" if selling else "buy", over.count if selling else 1, over.id, t.trader); return true
 	if over.has("at"): n.deed("strip", 0, "", over.at); over = {}; return true
 	if page == "bag" and over.kind in ["potion", "box"]: n.deed("use", 0, over.id); return true
@@ -185,15 +235,15 @@ func _hover(q: Dictionary, r: EsoUi.El) -> void:
 	over = q
 	for i in rows.size(): if is_instance_valid(rows[i]): rows[i].child("Highlight").modulate.a = 1.0 if q and fresh[first + i].id == q.id else 0.0
 	if r or not q: _show_tip(q, r)
-	var list := []; var t: Things = h.g.things; var j: Dictionary = h.g.quests.last; var back := leave
-	if q and page == "trade": list.append(["E", EsoUi.text("SI_ITEM_ACTION_SELL" if selling else "SI_ITEM_ACTION_BUY"), act])
+	var list := []; var t: Things = h.g.things; var j: Dictionary = h.g.quests.last; var out := leave
+	if q and page == "trade": list.append(["E", EsoUi.text("SI_ITEM_ACTION_SELL" if selling else "SI_ITEM_ACTION_BUYBACK" if back else "SI_ITEM_ACTION_BUY"), act])
 	elif q and q.has("at"): list.append(["E", EsoUi.text("SI_ITEM_ACTION_UNEQUIP"), act])
 	elif q and q.get("slot", ""): list.append(["E", EsoUi.text("SI_ITEM_ACTION_EQUIP"), act])
 	elif q and q.kind in ["potion", "box", "bait"]: list.append(["E", EsoUi.text("SI_ITEM_ACTION_USE"), act])
 	if page == "trade" and selling:
 		var all := 0; for b in j.bag: if b.kind == "trophy" and not b.id.ends_with("~"): all += b.value * b.count
 		if all: list.append(["R", "Sell All Trophies (%d gold)" % all, func(): t.net.deed("sell", 0, "", t.trader), true])
-	list.append(["Alt", EsoUi.text("SI_EXIT_BUTTON"), back]); _keys(list)
+	list.append(["Alt", EsoUi.text("SI_EXIT_BUTTON"), out]); _keys(list)
 # -- worn things and what they come to -------------------------------------------------
 static func sort_of(q: Dictionary) -> String:
 	if q.kind != "gear": return q.kind
@@ -405,6 +455,7 @@ func _ask_morph(s: Dictionary) -> void:
 		EsoUi.label(morph, "MorphName%d" % i, "ZoFontGameLargeBold", "ffffff" if f.parts else "666666", 150, "LEFT", [{"point": "LEFT", "relativeTo": "Morph%d" % i, "relativePoint": "RIGHT", "offsetX": 8}], f.name if f.parts else f.name + "\nDoes nothing here yet")
 		b.mouse_entered.connect(func(): _skill_tip(f, b)); b.mouse_exited.connect(func(): tip.show_if(false)); if f.parts: EsoUi.click(b, func(): h.g.net.deed("learn", i + 1, "", str(int(s.id))); _ask_morph({}); tip.show_if(false))
 	EsoUi.click(EsoUi.label(morph, "MorphNo", "ZoFontKeybindStripDescription", "c5c29e", 0, "CENTER", [{"point": "BOTTOM", "offsetY": -14}], EsoUi.text("SI_DIALOG_CANCEL")), func(): _ask_morph({}))
+const WIDE := [34.0, 32.0, 32.0, 31.0, 30.0]; var slant := []; var cracked := 0  ## how wide the pins are; how each leans; which one broke the pick
 # -- lock -----------------------------------------------------------------------------
 func _lock() -> void:
 	bench = _in(EsoUi.make(root, "ZO_LockpickPanel"))
@@ -414,10 +465,13 @@ func _lock() -> void:
 		var s := bench.child("Spring%d" % (i + 1)); var p := bench.child("Pin%d" % (i + 1)); p.place_at([{"point": "BOTTOM", "relativeTo": String(s.name), "relativePoint": "TOP", "offsetY": 10}]); s.hinge = Vector2(0.5, 1); p.hinge = Vector2(0.5, 0); p.child("Highlight").modulate.a = 0
 	var bar := EsoUi.make(root, "ZO_LockpickTimerBarStatus", "LockTime", bench.child("TimerBar")); bar.visible = true; bar.ramp = [Color("1c5b6a"), Color("72b2c1")]; bar.pic = bar.pic if bar.pic else EsoUi.picture("EsoUI/Art/Miscellaneous/progressbar_genericFill_tall.dds")
 	bench.child("TimerBarTime").z_index = 2600
+## The way ESO's own script moves it (lockpick.lua): springs shrink as the pins sink, each pin leans in one of four ways as it goes down and trembles when it is right.
 func pick() -> void:
-	page = "lock"; bench.show_if(true); strip.show_if(true); broke = -1; where = 0.5; lean = []; sunk = [0.0, 0.0, 0.0, 0.0, 0.0]; for i in 5: lean.append(randf_range(-1, 1))
+	page = "lock"; bench.show_if(true); strip.show_if(true); broke = -1; lean = []; sunk = [0.0, 0.0, 0.0, 0.0, 0.0]; slant = [0.0, 0.0, 0.0, 0.0, 0.0]; for i in 5: lean.append(randi_range(0, 3))
+static func _loose(how: int, y: float) -> float:
+	var x := y * 24 - 12; return [cos(atan(x)), sin(atan(x)), x / 12, cos(sin(x / 24) * x)][how] * PI / 140
 func unlock() -> void: if page == "lock": shut()
-func snap() -> void: broke = 0.0; last = {"x": bench.child("Lockpick").anchors[0], "turn": bench.child("Lockpick").turn}
+func snap() -> void: broke = 0.0; cracked = h.g.things.lock.pin
 func _process(dt: float) -> void:
 	if fading > 0: fading -= dt; if fading <= 0 and not page in ["bag", "character"]: rise.show_if(false)
 	if page != "lock": return
@@ -427,19 +481,26 @@ func _process(dt: float) -> void:
 	root.find("LockTime").value = l.left / l.span; if root.find("LockTimeGloss"): root.find("LockTimeGloss").value = l.left / l.span
 	var tell := []; if l.force: tell.append(["R", EsoUi.text("SI_LOCKPICK_FORCE", ["%d%%" % l.force]).replace("<<X:1>>", "%d%%" % l.force), func(): t.net.deed("force", l.id), true])
 	tell.append(["Alt", EsoUi.text("SI_EXIT_BUTTON"), t.use]); _keys(tell)
+	var hard: float = t.stress(); var gone := broke >= 0 and broke < 1
 	for i in 5:
-		var s := bench.child("Spring%d" % (i + 1)); var p := bench.child("Pin%d" % (i + 1)); var on: bool = i == l.pin and l.push; var to: float = l.goal[i] if l.set[i] else l.deep if on else 0.0
-		sunk[i] = lerpf(sunk[i], to, 1.0 - pow(0.6, dt * 60)); s.want.y = SPRING[i][0] * ((1 - sunk[i]) * 0.95 + 0.05); var a: float = lean[i] * sunk[i] * 0.16
-		if on and t._shaking(): a += sin(Time.get_ticks_msec() * 0.05) * 0.05
-		s.turn = a; p.turn = -a; p.pic = EsoUi.picture("EsoUI/Art/Lockpicking/pins%s.dds" % ("_set" if l.set[i] else "")); p.modulate.a = 0.35 if l.push and i != l.pin and not l.set[i] else 1.0; p.child("Highlight").modulate.a = move_toward(p.child("Highlight").modulate.a, 1.0 if i == l.pin and not l.push else 0.0, dt * 10); s.queue_redraw(); p.queue_redraw()
-	# the pick's tip rests above the pin it is at, and follows it down
-	var q: Array = SPRING[l.pin]; var spring := bench.child("Spring%d" % (l.pin + 1)); var x := EsoUi.number(spring.anchors[0].offsetX) + 14; where = lerpf(where, (x - 170) / 219.0, 1.0 - pow(0.7, dt * 60)); var px := 170 + where * 219; var deep: float = sunk[l.pin] if l.push else 0.0
-	var pk := bench.child("Lockpick"); pk.hinge = Vector2(where * 0.15, 0.5); pk.zoom = 1 - where * 0.1; pk.turn = -(where * PI / 45 - deep * PI / 15); var y: float = q[1] - deep * q[2] - spring.want.y if l.push else 112 + where * 40
-	pk.place_at([{"point": "TOPRIGHT", "relativeTo": String(bench.child("Body").name), "relativePoint": "TOPLEFT", "offsetX": px + 5 + deep * q[3], "offsetY": y}]); pk.queue_redraw()
-	if broke >= 0: broke += dt / 0.8
-	var gone := broke >= 0 and broke < 1; pk.show_if(not gone)
+		var s := bench.child("Spring%d" % (i + 1)); var p := bench.child("Pin%d" % (i + 1)); var hi := p.child("Highlight"); var on: bool = i == l.pin and l.push; var tall: float = SPRING[i][0]
+		sunk[i] = lerpf(sunk[i], (l.stage[i] + (l.on if on else 0.0)) / (Things.STAGES + 1), 1.0 - pow(0.6, dt * 60)); var back := hard * 0.5 if on else 0.0
+		s.want.y = (1 - sunk[i]) * 0.95 * tall + tall * 0.05 + back * 0.95 * tall / (Things.STAGES + 1)
+		if on: slant[i] = _loose(lean[i], sunk[i] - back) + sin(Time.get_ticks_msec() * 0.05) * hard * 0.035
+		s.turn = -slant[i]; p.turn = slant[i]; hi.turn = slant[i]; hi.hinge = Vector2(0.5, 0.07); p.pic = EsoUi.picture("EsoUI/Art/Lockpicking/pins%s.dds" % ("_set" if l.set[i] else ""))
+		var a := 0.2 if gone or l.push and not on else 1.0; p.self_modulate.a = a; s.modulate.a = a
+		hi.modulate.a = move_toward(hi.modulate.a, 1.0 if i == l.pin and not l.set[i] and not l.push and not gone else 0.0, dt * 10); s.queue_redraw(); p.queue_redraw(); hi.queue_redraw()
+	# the pick's tip: free it slides along, at a pin it stays within it and follows it down
+	var at: float = l.at; var pin: int = cracked if gone else l.pin
+	if l.push or gone: at = clampf(at, Things.SEATS[pin] - WIDE[pin] * 0.3, Things.SEATS[pin] + WIDE[pin] * 0.3)
+	where = (at - Things.LEFT) / (Things.RIGHT - Things.LEFT); var q: Array = SPRING[pin]; var high: float = bench.child("Spring%d" % (pin + 1)).want.y; var deep: float = sunk[pin]
+	var pk := bench.child("Lockpick"); pk.show_if(not gone); pk.hinge = Vector2(where * 0.15, 0.5); pk.zoom = 1 - where * 0.1; pk.turn = -(where * PI / 45 - (deep * PI / 15 if l.push else 0.0))
+	_tip_at(pk, at + 5 + (deep * q[3] if l.push else 0.0), q[1] - deep * q[2] - high if l.push else 112 + where * 40)
+	if broke >= 0: broke += dt / Things.PAUSE
 	for side in ["Left", "Right"]:
 		var b := bench.child("LockpickBreak" + side); b.show_if(gone); if not gone: continue
-		var f := broke; var left: bool = side == "Left"; var c: Dictionary = last.x.duplicate(); c.offsetX = EsoUi.number(c.offsetX) + (-f * 200 if left else f * 150); c.offsetY = EsoUi.number(c.offsetY) + f * f * (800 if left else 450)
-		b.hinge = pk.hinge; b.place_at([c]); b.turn = last.turn + f * (PI if left else -PI / 3); b.modulate.a = 1 - pow(f, 5); b.queue_redraw()
+		var f := clampf(broke, 0, 1); var left: bool = side == "Left"; var bump := 0.05 + where * 0.04; var hit := (f - bump) / (1 - bump) if pin != 0 and f > bump else 0.0  # the left half knocks against the lock and is thrown back
+		b.hinge = pk.hinge; b.zoom = 1 - where * 0.1 + (f * 0.2 if left else 0.0); b.modulate.a = 1 - pow(f, 5); b.turn = -(where * PI / 45 + (-f * PI * 1.04 + hit * TAU if left else f * PI / 3))
+		_tip_at(b, at + 5 + (-f * 100 * where - f * 100 - hit * 200 if left else f * 150), q[1] - high + f * f * (800 if left else 450))
 	root.dirty = true
+func _tip_at(e: EsoUi.El, x: float, y: float) -> void: e.place_at([{"point": "TOPRIGHT", "relativeTo": String(bench.child("Body").name), "relativePoint": "TOPLEFT", "offsetX": x, "offsetY": y}]); e.queue_redraw()

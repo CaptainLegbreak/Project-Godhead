@@ -448,7 +448,7 @@ class World:
                    'force': self._force, 'leave': self._leave, 'use': self._use, 'sell': self._sell,
                    'buy': self._buy, 'touch': self._touch, 'door': self._door, 'find': self._find,
                    'cast': self._cast, 'reel': self._reel, 'catch': self._catch, 'wear': self._wear, 'strip': self._strip, 'grow': self._grow,
-                   'learn': self._learn, 'slot': self._slot, 'skill': self._skill, 'pay': self._pay_up, 'eye': self._eye, 'pocket': self._pocket, 'flee': self._no, 'shrine': self._shrine, 'place': self._place}.get(verb)
+                   'learn': self._learn, 'slot': self._slot, 'skill': self._skill, 'pay': self._pay_up, 'eye': self._eye, 'pocket': self._pocket, 'flee': self._no, 'shrine': self._shrine, 'place': self._place, 'back': self._back}.get(verb)
             if act is None:
                 raise WorldError('unknown deed')
             if item and item not in self.items['items']:
@@ -686,7 +686,8 @@ class World:
         lock = arena.chests.begin(cid, number, me['pos'], now)
         if arena.chests.chests[number]['box']:
             self._steal(arena, cid, now)            # the lock is one crime, what is in it another
-        return lock['name'], lock['seconds'] * 10, lock['force'], picks
+        # which of the four stages is the right one for each pin
+        return lock['name'] + '|' + ''.join(str(arena.sim.rng.randint(1, 4)) for _ in range(5)), lock['seconds'] * 10, lock['force'], picks
 
     def _take_pick(self, arena, cid):
         self.bags.change(cid, 0, {'lockpick': -1})
@@ -722,7 +723,9 @@ class World:
         if won:
             self.bags.change(cid, 0, {'lockpick': -1})
             return self._open_chest(arena, cid, number, now)
-        return 'The lock holds, the pick does not', 0, 0, self._take_pick(arena, cid)
+        left = self._take_pick(arena, cid)
+        arena.chests.release(cid)               # forcing it ends the try either way
+        return 'The lock holds, the pick does not', 0, 0, left
 
     def _leave(self, arena, cid, *_):
         arena.chests.release(cid)
@@ -824,6 +827,11 @@ class World:
         if item not in self._trader(arena, cid, who):
             raise WorldError('not for sale here')
         self.bags.buy(cid, item, number)
+        return '', number, 0, 0
+
+    def _back(self, arena, cid, me, now, number, item, who):
+        self._trader(arena, cid, who)
+        self.bags.back(cid, item, number)
         return '', number, 0, 0
 
     def journal(self, session):

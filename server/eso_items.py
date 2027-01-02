@@ -87,6 +87,7 @@ def slots(bag):
 class Bags:
     def __init__(self, store, quests, rules):
         self.store, self.quests, self.rules, self.bags = store, quests, rules, {}
+        self.sold = {}                  # {character: [(item, count), ...]} since they came in
         with store._lock:
             store.db.executescript('''
                 CREATE TABLE IF NOT EXISTS bags (
@@ -109,6 +110,7 @@ class Bags:
 
     def close(self, cid):
         self.bags.pop(cid, None)
+        self.sold.pop(cid, None)
 
     def change(self, cid, gold=0, items=None, room=True, also=None):
         """Adds and takes together, or not at all. room=False: even into a full bag. also(db): more to write in the same go."""
@@ -172,8 +174,17 @@ class Bags:
             raise ItemError('merchants do not buy stolen goods')
         gold = sum(self.rules['items'][i]['value'] * n for i, n in what.items())
         self.change(cid, gold, {i: -n for i, n in what.items()})
+        self.sold.setdefault(cid, []).extend(what.items())
         self.tell(cid, f'+{gold} gold')
         return gold
+
+    def back(self, cid, item, count):
+        """What was sold since coming in can be bought back for what it brought, heap by heap."""
+        if (item, count) not in self.sold.get(cid, ()):
+            raise ItemError('not among the things you sold')
+        self.change(cid, -self.rules['items'][item]['value'] * count, {item: count})
+        self.sold[cid].remove((item, count))
+        self.tell(cid, f"+{count} {self.rules['items'][item]['name']}")
 
     def price(self, item):
         return self.rules['items'][item]['value'] * MARKUP
