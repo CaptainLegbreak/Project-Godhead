@@ -18,7 +18,7 @@ func setup(n: Net, h: String, a: String, dir: String) -> void:
 # -- the room behind ------------------------------------------------------------------
 ## ESO keeps its characters in a world of their own, "Pregame": here the field with Ayleid ruins that it shows since June 2025 (tools/export_stage.py).
 ## Where the figure stands and which way the camera looks are measured by eye on players' pictures. Without that place: a picture of the zone.
-const STAND := Vector3(154.6, 0, 488.6); const TURN := 14.0  ## degrees from north
+const STAND := Vector3(155.6, 0, 491.0); const TURN := 11.0  ## degrees from north, if the place itself does not say
 var room: GameWorld; var heaven: EsoSky; var lamps: Lamps; var grass: Grass; var spot := Transform3D.IDENTITY
 ## The places ESO used in other years, rebuilt by hand (tools/export_sets.py): folder, name. ESO itself gives no choice; "Alliance" does what it did until
 ## 2020, when the place went by the character's alliance. Since then everybody saw the same: one for each chapter, Coldharbour in spring 2025, today's field.
@@ -46,12 +46,12 @@ func _move(n: String) -> void:
 	if places.has(n): var q: Dictionary = places[n]; places.erase(n); places[n] = q; add_child(q.all); RenderingServer.global_shader_parameter_set("eso_around", q.heaven.get_meta("cube")); q.heaven.apply()
 	else:
 		var all := Node3D.new(); add_child(all); var w := GameWorld.new(); all.add_child(w); w.load_world(d); var burn := Fires.new(); all.add_child(burn); burn.setup(d, w.info.models); var h := EsoSky.new(); all.add_child(h); h.setup(d, w.info, "12"); var l := Lamps.new(); all.add_child(l); l.setup(d); var g := Grass.new(); all.add_child(g); g.setup(w)
-		var at := Vector3(w.info.stand[0], 0, w.info.stand[1]) if w.info.has("stand") else STAND; var turned := 0.0 if w.info.has("stand") else TURN
+		var at := Vector3(w.info.stand[0], 0, w.info.stand[1]) if w.info.has("stand") else STAND; var turned: float = w.info.stand[2] if w.info.has("stand") and w.info.stand.size() > 2 else 0.0 if w.info.has("stand") else TURN
 		places[n] = {"all": all, "room": w, "heaven": h, "lamps": l, "grass": g, "spot": Transform3D(Basis(Vector3.UP, deg_to_rad(-turned)), Vector3(at.x, w.height_at(at.x, at.z), at.z))}
 	while places.size() > 4: var old: String = places.keys()[0]; places[old].all.queue_free(); places.erase(old)  # the last four stay in memory
 	var q: Dictionary = places[n]; room = q.room; heaven = q.heaven; lamps = q.lamps; grass = q.grass; spot = q.spot; if body: body.position = spot.origin
 func _stage() -> void:
-	cam.fov = 32; add_child(cam); cam.make_current(); var set := ConfigFile.new(); if set.load("user://front.cfg") == OK: scene = set.get_value("front", "scene", "now")
+	cam.fov = 43.3; add_child(cam); cam.make_current(); var set := ConfigFile.new(); if set.load("user://front.cfg") == OK: scene = set.get_value("front", "scene", "now")
 	if scene == "random": var all := SCENES.map(func(q): return q[0]).filter(_have); if all: dice = all.pick_random()
 	if FileAccess.file_exists(cache + "/stage/world.json"): _move("" if scene == "alliance" else _wanted("")); return
 	var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color("07080a"); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("8792a8"); e.ambient_light_energy = 0.55; e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
@@ -261,8 +261,10 @@ func _process(dt: float) -> void:
 	turn += spin * dt; zoom = lerpf(zoom, near, minf(1, dt * 7)); if body: body.rotation.y = spot.basis.get_euler().y + turn
 	if fresh: fresh = false; _draft()
 	if lamps: lamps.follow(spot.origin, heaven.hours, dt, heaven.toward); grass.follow(spot.origin)
-	var tall: float = body.get_meta("tall", 1.8) if body else 1.8; var far := lerpf(4.6, 1.35, zoom); var y := lerpf(tall * 0.52, tall - 0.12, zoom); cam.position = spot * Vector3(0, y, far); cam.look_at(spot * Vector3(0, y, 0))
-	cam.h_offset = far * tan(deg_to_rad(16)) * 2 / 1080 * (51 + 215)  # the figure stands over the Play button, 215 left of the middle between the menus, in all pictures of the game
+	# ESO's camera, worked out from a player's picture of today's field, where the place of every ruin is known: 2.95 m away, 43 degrees high, looking 3 degrees
+	# down from 0.65 of the figure's height, the figure 0.355 m left of the middle. Closer to the face only on the creation page.
+	var tall: float = body.get_meta("tall", 1.8) if body else 1.8; var far := lerpf(2.95, 1.0, zoom); cam.position = spot * Vector3(0, lerpf(tall * 0.66, tall - 0.2, zoom), far)
+	cam.global_basis = spot.basis * Basis(Vector3.RIGHT, deg_to_rad(lerpf(-3.0, 0.0, zoom))); cam.h_offset = lerpf(0.355, 0.13, zoom)
 	if page == "title":
 		var k := maxf(root.size.x / 1920, root.size.y / 1080)
 		for n in sky:

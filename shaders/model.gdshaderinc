@@ -22,7 +22,7 @@ void fragment() {
 #ifdef GLOSS
 	s = texture(shiny, UV);
 #endif
-	vec3 n = normalize(NORMAL); vec3 flat_n = n;
+	vec3 n = normalize(FRONT_FACING ? NORMAL : -NORMAL); vec3 flat_n = n; // the engine turns the light round on the back of a leaf; ESO does not
 #ifdef NORMALS
 	vec4 b = texture(bumps, UV); glow = b.r; rim = b.b * b.b;
 	vec2 xy = b.ag * 2.0 - 1.0; n = normalize(TANGENT * xy.x + BINORMAL * xy.y + n * sqrt(max(1.0 - dot(xy, xy), 0.0)));

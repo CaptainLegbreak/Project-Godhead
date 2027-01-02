@@ -26,8 +26,8 @@ The place behind them: `export_world.py 138 CACHE/138`, `export_fires.py CACHE 1
 with Ayleid ruins that ESO shows everybody since update 46; the scenes by alliance (to 2020) and by chapter (to 2025) are no longer in an installation.
 Nine of those earlier scenes can be chosen under "Background" on the select screen, and "Alliance" follows the character as ESO did until 2020.
 `index_models.py NAMES.pkl` (again until it says 0 to do; it makes `/tmp/g` its home without a name), then `export_sets.py CACHE NAMES.pkl`, about 930 MB. They are
-rebuilt by hand: ESO's models, ground, grass and skies, in our arrangement after players' pictures; Gold Road after descriptions only. Haze and sky
-colours are measured by eye.
+rebuilt by hand: ESO's models, ground, grass and skies, in our arrangement, measured on players' pictures. Haze and sky colours are measured by eye.
+ESO's camera there (43 degrees high, 2.95 m away, looking 3 degrees down) is worked out from a picture of today's field, where the place of every ruin is known.
 The Body and Face pages (`scripts/chooser.gd`): `tools/export_looks.py` reads each race's lists (hair, adornments, markings, brows, colours, ages), heads and
 sliders from the data tables, 690 things and about 140 MB; `scripts/looks.gd` puts a body together from them as it is asked for, and packs a whole
 appearance into some 60 letters that the server keeps and sends to other players. Names, order and corners of the triangles follow the game's layouts
@@ -281,6 +281,9 @@ maps the walkable ground for it, and `--where=1` shows who ended up on the wrong
 The world is lit the way the real game lights it, in shaders of our own (`shaders/light.gdshaderinc` has the formulas). `tools/export_world.py` brings over, from your own installation, each model's surface-detail, shine and two-layer blending pictures, its true normals and corner colours, the painted ground tint, and skies: sun, sky, fog and cloud colours for day, dusk and night plus the reflection picture.
 
 - A game day lasts 20955 seconds, like the real one. `--hour=12` holds the clock.
-- Our own choices, not the game's: the sun's path, brightness 1.35 (the curve is ESO's), how the clouds are laid over the sky, the ripples on the water, and extra general light in caves until lamps are lights.
+- Our own choices, not the game's: the sun's path, how the clouds are laid over the sky, the ripples on the water, and extra general light in caves until lamps are lights.
+- Colours are shown as they are, without a film curve, and haze adds its light and hides only the share ESO names: both checked against players' pictures.
+- ESO's simplest pictures (DXT1) can have holes, which Vulkan would paint black in Godot. `tools/cutouts.py FOLDER` gives them a real see-through part; the exporters do it themselves.
+- Judge looks with Forward+, not with OpenGL: the latter adds lights up differently and hides such faults.
 - People and creatures get the game's light but not yet their surface-detail and shine pictures. Weather and dyes are not done.
 - It draws with Forward+ and falls back to OpenGL on graphics cards without Vulkan.

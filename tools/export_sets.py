@@ -1,17 +1,20 @@
 """The places ESO showed behind character selection in earlier years. They are gone from an installation, so these are rebuilt by hand: OUR arrangement,
-after players' pictures of the game, of ESO's own models, ground pictures, grass and skies, which are all still there.
+measured on players' pictures of the game, of ESO's own models, ground pictures, grass and skies, which are all still there.
   aldmeri daggerfall ebonheart   until 2020, by the character's alliance
-  greymoor blackwood highisle necrom goldroad   2020 to 2024, one for each chapter (goldroad: after descriptions only, no picture could be opened)
-  coldharbour   spring of 2025
+  greymoor blackwood highisle necrom goldroad   2020 to 2024, one for each chapter;   coldharbour   spring of 2025
 usage: index_models.py NAMES.pkl ; export_sets.py CACHE NAMES.pkl [name ...]      writes CACHE/stage_NAME, small worlds for scripts/world.gd (scripts/front.gd shows them)
 
-How things are placed: the figure stands at 0 0, the camera 4.6 m before it at hip height, pushed 0.65 m to the right (as in front.gd). Each thing has the
-column of the 1920 wide picture it is to appear in, its distance from the camera in metres and its turn in degrees; `up` lifts it from the ground, `top`
-puts its highest point that high above the figure's feet."""
+How things are placed: the figure stands at 0 0, the camera before it as in front.gd. Each thing has the column of the picture it was measured on (`pic`: how
+that one becomes 1920 by 1080), its distance from the camera in metres and its turn in degrees. Its height: on the ground, `up` from it, `top` so high above
+the figure's feet, `row` and `foot`: the row of the picture its top or its foot is in. TOP:FOOT instead of a distance: then the model's own size says how far
+away it must be. The land runs through `ground_at` (column, row or height, distance); what would float is set down on it, unless it is `free`."""
 import sys,os,json,math,collections
 import numpy as np
-FOV=540/math.tan(math.radians(16));MID=100.0;N=2;SEA=100.0
-X=lambda px,D:(px-960)*D/FOV+.65
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));from cutouts import holes
+F=1358.0;HIGH=1.29;PITCH=math.tan(math.radians(3));BACK=2.95;SIDE=.355   # ESO's camera, measured on today's place: see scripts/front.gd
+SEA=100.0;N=4;PX,PZ=200.0,350.0                                             # four by four tiles; the figure stands near the southern edge
+X=lambda px,D:(px-960)*D/F+SIDE
+def Y(row,D):s=(540-row)/F;return HIGH+D*(s-PITCH)/(1+s*PITCH)           # how high something is over the figure's feet that shows in this row of the 1080, D metres away
 def noise(x,b,s,seed=0):
     """Smooth chance between 0 and 1, in patches some s metres wide."""
     x,b=np.asarray(x,float)/s+500,np.asarray(b,float)/s+500;i,j=np.floor(x).astype(int),np.floor(b).astype(int);u,v=x-i,b-j;u,v=u*u*(3-2*u),v*v*(3-2*v)
@@ -20,410 +23,540 @@ def noise(x,b,s,seed=0):
 ease=lambda a,b,v:(lambda t:t*t*(3-2*t))(np.clip((v-a)/(b-a),0,1))
 def some(names,n,px,D,seed,turn=(0,360),**k):
     r=np.random.RandomState(seed);return [(names[r.randint(len(names))],int(r.uniform(*px)),round(float(r.uniform(D[0]**.5,D[1]**.5))**2,2),int(r.uniform(*turn)),k) for _ in range(n)]
-def q(s):return [(f[0],float(f[1]),float(f[2]),float(f[3]),{k:float(v) for k,v in (g.split('=') for g in f[4:])}) for f in (l.split() for l in s.strip().split('\n')) if f]
+def q(s):
+    """NAME column distance turn [up= top= tilt= free=1], or NAME column top-row:bottom-row turn: then the model's own size says how far away it is."""
+    return [(f[0],float(f[1]),tuple(map(float,f[2].split(':'))) if ':' in f[2] else float(f[2]),float(f[3]),{k:float(v) for k,v in (g.split('=') for g in f[4:])}) for f in (l.split() for l in s.strip().split('\n')) if f]
 # Each place: sky (table 135), how high the figure stands above the water, land(x,b) in metres over its feet, ground (table 41) with the share of each,
 # the things, and grass: plant on the sheet, size 0-255, columns, distances, share of the cells that get one.
 SETS={}
-SETS['aldmeri']=dict(sky=150,high=1.0,fog=(30,520),air=((.42,.55,.78),(.27,.38,.6),(.42,.52,.66)),
-    land=lambda x,b:-2.2*ease(1.6,4.5,x+.9*noise(x,b,3))*ease(3,7,b)*(1-ease(44,52,b))+2.5*ease(48,70,b)+.25*noise(x,b,6,2)*ease(6,12,b),
-    ground=[532,529,527,533],paint=lambda x,b:(lambda p:np.stack([p,(1-p)*(1-ease(.4,.6,noise(x,b,5,1))),(1-p)*ease(.4,.6,noise(x,b,5,1)),0*x],-1))((1-ease(1.2,2.6,x+1.6*noise(x,b,1.6)))*(1-ease(.55,.8,noise(x,b,1.1,4))*.7)),
-    things=q('''GEN_LSB_BannerAldmeriStandard001 118 7.2 0
-AYL_RUN_Arch004 395 42 78 top=13.5
-TRE_DEC_Auridon_CherryBlossom001 505 50 40 up=1
-TRE_DEC_CherryBlossom_002 690 64 200 up=1
-TRE_DEC_Auridon_CherryBlossom003 1400 40 130 up=3.5
-TRE_DEC_CherryBlossom_002 1640 27 20 top=12.5
-TRE_CHL_MapleFall002 1010 50 70
-TRE_DEC_AuridonMediumTree001 -60 40 0
-TRE_DEC_AuridonMediumTree002 130 84 90
-TRE_DEC_AuridonMediumTree003 800 80 30 up=3
-TRE_DEC_AuridonSapling001 620 40 0
-TRE_DEC_AuridonSapling002 770 36 60
-ROK_CHL_Waterfall002 1440 54 0 up=-1
-ROK_CHL_WaterfallWater002 1440 54 0 up=-1
-ROK_GRY_Auridon001 1220 78 40 up=-4
-ROK_GRY_Auridon002 1760 62 10 up=-2
-ROK_GRY_Auridon001 1700 66 120 up=-3
-ROK_GRY_Auridon_Cliff003 300 190 0 up=-10
-ROK_GRY_Auridon_Mountain001 1050 300 0 up=-30
-ROK_GRY_Auridon_Mountain002 420 420 60 up=-20
-ROK_GRY_Auridon_Cliff001 1500 120 0 up=-4
-ROK_GRY_AuridonSmall001 1240 13 30 up=-.5
-ROK_GRY_Auridon005 1410 8.5 70 up=-.9
-ROK_GRY_Auridon004 1650 17 0 up=-.5
-TRE_SKR_WhitePineLog003 1440 13 62 up=.7
-VEG_BSH_Greenshade_Ferns001 1000 7 10
-VEG_BSH_AuridonFern003 1130 6.6 120
-VEG_BSH_Greenshade_Ferns002 1420 5.2 50
-VEG_BSH_AuridonFern003 1600 5.6 0
-VEG_BSH_Greenshade_Ferns003 1500 9.5 0 up=.2
-VEG_BSH_BigFern001 1690 11 0
-VEG_BSH_AuridonGreenHosta_003 60 4.4 0 up=-.2
-VEG_BSH_AuridonGreenHosta_001 170 4.1 70 up=-.25
-VEG_BSH_AuridonGreenHosta_002 1800 4.5 20 up=-.2
-VEG_AQA_MRKLily003 1260 18 0 top=-.97
-VEG_AQA_MRKLily001 1120 30 0 top=-.7'''),grass=[(11,60,(830,1120),(8.5,16),.55),(24,40,(560,900),(20,44),.35),(28,60,(1150,1900),(5,9),.4),(27,50,(200,700),(36,60),.5)])
-SETS['ebonheart']=dict(sky=354,high=1.0,air=((.55,.66,.85),(.38,.46,.64),(.42,.5,.66)),
-    land=lambda x,b:-2.6*ease(6.2,9.5,b-.34*np.clip(x,-9,40)+1.2*noise(x,b,4))*(1-ease(44,58,b))+5*ease(52,90,b)+.5*noise(x,b,7,3)*ease(4,9,np.abs(x)),
-    ground=[493,477,476,494],paint=lambda x,b:(lambda p,s:np.stack([p,(1-p)*(1-s),(1-p)*s*(1-ease(.55,.7,noise(x,b,3,7))),(1-p)*s*ease(.55,.7,noise(x,b,3,7))],-1))((1-ease(2.2,4.2,np.abs(x-.3)+1.5*noise(x,b,2)))*(1-ease(5,7.5,b)),ease(.35,.6,noise(x,b,4,5))),
-    things=q('''GEN_LSB_BannerEbonheartStandard001 118 7.2 0
-NOR_CSB_MerchantBoat001 1420 38 70 top=5.4
-NOR_STR_SnowHouseSmall002 1440 88 -24 up=-3
-TRE_EVE_emwhitepinesnow001 430 52 0
-TRE_EVE_emwhitepinesnow005 250 40 50
-TRE_EVE_emwhitepinesnow004 560 66 90
-TRE_EVE_emwhitepinesnow002 690 62 0
-TRE_EVE_emwhitepinesnow001 880 78 130
-TRE_EVE_emwhitepinesnow003 1010 70 20
-TRE_EVE_emwhitepinesnow005 1130 66 0
-TRE_EVE_emwhitepinesnow004 1240 96 60
-TRE_EVE_emwhitepinesnow001 1820 50 0
-TRE_EVE_emwhitepinesnow002 1760 27 80
-TRE_EVE_emwhitepinesnow005 40 30 10
-ROK_GRY_EastMarch_CliffS001 620 104 0 up=-4
-ROK_GRY_EastMarch_CliffS002 1350 130 10 up=-4
-ROK_GRY_EastMarch_CliffS003 850 330 0 up=-20
-ROK_GRY_EastMarchS001 480 60 30 up=-3
-ROK_GRY_EastMarchS003 760 56 0 up=-1
-ROK_GRY_EastMarchS004 960 54 90 up=-.8
-TRE_DED_LogPile002 330 46 10 up=.2
-ROK_GRY_EastMarchSmallSC001 620 15 40 up=-.6
-VEG_BSH_WrothgarEvergreenSnow005 395 9.6 0 up=-.1
-VEG_BSH_WrothgarEvergreenSnow004 250 11.5 60 up=-.1
-VEG_BSH_WrothgarEvergreenSnow005 1690 6.4 120 up=-.25
-VEG_BSH_WrothgarEvergreenSnow004 1560 7.4 30 up=-.25
-VEG_BSH_WrothgarEvergreenSnow001 1830 8.5 0 up=-.2
-VEG_BSH_SnowStickDead001 1410 7.7 0
-VEG_BSH_SnowStickDead002 1480 10 40'''),grass=[(19,20,(1380,1900),(7,14),.5),(30,20,(130,520),(8,13),.4)])
-SETS['daggerfall']=dict(sky=194,high=3.0,air=((.45,.6,.85),(.3,.43,.72),(.5,.55,.62)),
-    land=lambda x,b:3*ease(30,70,b)*(1-ease(10,30,x))+9*ease(70,98,b)+1.0*noise(x,b,14,2)*ease(9,22,b)-.9*ease(5,9,x)*0,
-    ground=[330,328,430,327],paint=lambda x,b:(lambda p,s:np.stack([p,(1-p)*(1-s),(1-p)*s,0*x],-1))((1-ease(3,5.5,np.abs(x-.2)+2*noise(x,b,2)))*(1-ease(3,6.5,b+2*noise(x,b,2.5,3))),ease(.4,.6,noise(x,b,6,5))),
-    things=q('''GEN_LSB_BannerDaggerfallStandard001 100 7.3 0
-RED_RUN_ArchB002 385 58 0 top=17.5
-RED_RUN_Stairs003 385 50 90 up=0
-RED_RUN_Column002 175 47 0 top=7
-RED_RUN_Arch002 920 54 68 top=15.5
-RED_RUN_Column001 545 44 0 top=4.5
-RED_WAF_WallsLargeTower001 786 240 0 top=62
-TRE_DES_Palm005 1095 17.5 0 up=.2
-TRE_DES_Palm004 505 38 40
-TRE_DES_Palm002 640 70 0
-TRE_DES_Palm006 1230 52 0
-RED_CEM_Necropolis_LionStatue 1380 15.5 -26 top=5.9
-RED_CEM_Necropolis_WallsShort001 1400 14.2 0 top=1.75
-RED_CEM_Necropolis_WallsShort001 1830 13.4 0 top=1.75
-ROK_TAN_AlikrRock002 1330 66 20 up=-5
-ROK_TAN_AlikrCliff005 1700 62 0 up=-6
-ROK_TAN_AlikrCliff002 1420 110 0 up=-4
-ROK_TAN_AlikrRock005 610 170 0 up=-4
-ROK_TAN_AlikrMountain002 250 300 0 up=-30
-ROK_TAN_AlikrRock004 60 48 0 up=-3
-ROK_TAN_AlikirSmall001 1560 12 20 up=-1.3
-ROK_TAN_AlikirSmall004 1230 13 0 up=-.3
-ROK_TAN_AlikirSmall004 1690 8.2 90 up=-.3
-VEG_BSH_AlikirCluster004 1620 10 0'''),grass=[(9,150,(1130,1560),(12.4,15.5),1),(6,120,(1480,1900),(9.5,14),.7),(9,60,(620,1000),(24,40),.15)])
-SETS['greymoor']=dict(sky=990,high=2.0,fog=(30,1500),air=((.5,.58,.72),(.34,.4,.56),(.38,.45,.58)),
-    land=lambda x,b:-3.4*ease(17,24,b+.25*np.abs(x-3))*(1-ease(46,60,b))+8*ease(56,95,b)+.5*noise(x,b,5,4)*ease(2.5,7,np.abs(x-.4)),
-    ground=[1092,1090,1099,1072],paint=lambda x,b:(lambda p,s:np.stack([p*(1-s),(1-p)*(1-s),(1-p)*s,p*s],-1))((1-ease(2.2,4.6,np.abs(x+.4)+1.6*noise(x,b,2)))*(1-ease(11,15,b)),ease(.4,.65,noise(x,b,2.6,5))),
-    things=q('''TRE_SKR_WhitePine001 60 30 0
-TRE_SKR_WhitePine004 425 36 50
-TRE_SKR_WhitePine005 600 74 0
-TRE_SKR_WhitePine004 715 130 90
-TRE_SKR_WhitePine004 885 112 10
-TRE_SKR_WhitePine001 1185 120 140
-TRE_SKR_WhitePine004 1270 92 0
-TRE_SKR_WhitePine004 1405 58 200
-TRE_SKR_WhitePine002 1760 15 30
-TRE_SKR_WhitePine003 2040 40 0
-TRE_SKR_ScotsPine002 560 84 0
-TRE_SKR_Mahogany002 800 62 0
-TRE_SKR_Mahogany002 990 78 60
-SKR_STR_VampireBridgeLargeTower001 1260 420 0 top=118
-ROK_SKR_Mountain001 840 1900 0 top=500
-ROK_SKR_Waterfall003 1060 190 0 top=22
-ROK_SKR_MountainLG002 560 190 0 top=18
-ROK_SKR_MountainLG003 860 240 90 top=26
-ROK_SKR_LG001b 1330 130 0 top=17
-ROK_SKR_LG001a 1580 92 60 top=18
-ROK_SKR_LG001c 1800 62 0 top=9
-ROK_SKR_CliffLG001 1700 120 0 top=24
-ROK_SKR_LG001c 250 110 20 top=9
-ROK_SKR_LG001b 120 150 0 top=15
-TRE_CHL_OakLog002 330 24 104 up=.3
-TRE_SKR_WhitePineLog003 230 15 70 up=.3
-TRE_SKR_WhitePineLog001 1110 14 0
-VEG_BSH_RMFernsDry001 780 13.6 0
-VEG_BSH_RMFernsDry002 950 15 40
-VEG_BSH_RMFernsDry003 870 18 0
-VEG_BSH_VRDYellowFern002 1020 16 80
-VEG_BSH_RMFernsDry001 480 14 100
-VEG_CHL_SwordFern003 190 8 0
-VEG_CHL_SwordFern001 50 8.5 30
-VEG_CHL_SwordFern003 1400 5.9 0
-VEG_CHL_SwordFern004 1560 7.6 60
-VEG_BSH_VRDYellowFern003 1280 8.4 10
-VEG_CHL_SwordFern001 1700 7 90
-VEG_BSH_WrothgarThorny001 400 15 0
-VEG_BSH_WrothgarThorny002 560 16 0''')+some(['VEG_CHL_SwordFern001','VEG_CHL_SwordFern002','VEG_BSH_VRDFern003'],9,(1180,1900),(8.5,14),3)+some(['VEG_CHL_BayberryShrub001','VEG_BSH_WrothgarThorny001'],8,(100,1900),(19,30),5),grass=[(13,10,(1400,1920),(5,9),.5),(6,20,(300,1100),(14,19),.5)])
-SETS['blackwood']=dict(sky=932,high=4.0,fog=(20,300),dim=.8,air=((.42,.5,.78),(.33,.39,.66),(.26,.34,.62)),
-    land=lambda x,b:-2.6*ease(8,20,b+.15*x)*(1-ease(70,100,b))-2.6*np.exp(-((x-2-.12*b)/9)**2)*ease(16,26,b)+1.0*noise(x,b,9,2)*ease(7,14,b)+.35*noise(x,b,3,5)*ease(2.5,5,np.abs(x-.4)),
-    ground=[1130,1133,1135,1202],paint=lambda x,b:(lambda p,s:np.stack([p*(1-s*.5),(1-p)*(1-s)+p*s*.5,(1-p)*s,0*x],-1))((1-ease(1.8,4.2,np.abs(x-.3)+2*noise(x,b,1.8)))*(1-ease(5,8,b)),ease(.35,.65,noise(x,b,3.5,5))),
-    things=q('''BRE_WAF_CityWalls_GateWithTowers001 60 108 28 top=33
-BRE_WAF_CityWalls_NarrowWithTower001 330 142 20 top=31
-BRE_WAF_CityWalls_CurveWithtower002 500 190 0 top=24
-BRE_WAF_CityWalls_StandardWithTower001 700 215 -10 top=21
-BRE_STR_TowerMedium001 535 260 0 top=58
-BRE_STR_TowerSmall001 330 190 0 top=62
-BAD_STR_LEYHouseSpire001 655 176 0 top=34
-BRE_STR_BridgeSmall001 1010 64 62 top=.3
-TRE_BAD_Willow003 640 92 0 top=14
-TRE_BAD_Willow002 905 84 0
-TRE_BAD_Willow003 1080 78 80 top=8
-TRE_BAD_SouthernOak001 1290 88 0 up=-2
-TRE_BAD_SouthernOak002 1620 74 60 up=-3
-TRE_BAD_SouthernOak003 1060 170 0 up=-6
-TRE_BAD_SouthernOak001 860 190 90 up=-6
-TRE_BAD_SouthernOak002 760 150 0 up=-9
-TRE_BAD_SouthernOak004 2120 17 120 up=-3
-TRE_BAD_SouthernOak005 -120 13 30 up=-3
-TRE_BAD_SwampBirch001 1000 60 0
-TRE_BAD_SwampBirch002 1350 40 0
-AYL_RUN_Arch002 975 260 70 top=38
-ROK_GRY_Auridon_Mountain001 740 620 0 top=125
-ROK_GRY_Auridon_Mountain002 1110 700 30 top=128
-ROK_GRY_Auridon003 790 50 0
-ROK_GRY_Auridon001 690 66 0 up=-6
-VEG_BAD_Butterweed003 250 6.3 0 up=-.3
-VEG_BAD_Butterweed003 320 7 60 up=-.4
-VEG_BAD_Butterweed002 360 11 0 up=-.3
-VEG_BAD_Butterweed003 990 7.6 20 up=-.45
-VEG_BAD_Butterweed003 1085 6.2 0 up=-.55
-VEG_BAD_Butterweed003 1290 6.6 0 up=-.5
-VEG_BAD_Butterweed004 1850 6.2 0 up=.35
-VEG_BAD_Green001 90 8 0
-VEG_BAD_Green003 1690 10 40
-VEG_BSH_VRDFern001 40 7 0 up=-.3
-VEG_BSH_VRDFern002 1800 5.4 0 up=-.4
-VEG_BSH_VRDFern003 1880 4.4 90 up=-.5
-VEG_BSH_ABARushes002 1230 12 0
-VEG_BSH_ABARushes001 1300 10 60''')+some(['VEG_BAD_SwampIris002','VEG_BAD_SwampIris003','VEG_BAD_SwampIris004'],14,(980,1290),(6.2,7.6),4,up=-.45)+some(['VEG_BAD_SwampIris003'],3,(360,430),(6.2,6.8),2,up=-.5),
-    grass=[(24,40,(560,960),(8,12),.8),(11,70,(1180,1560),(9,15),.8),(24,60,(220,420),(9,13),.7),(0,50,(300,1500),(26,55),.5),(28,20,(1400,1560),(6.5,8),.5)])
-SETS['highisle']=dict(sky=150,high=12.0,fog=(25,480),air=((.36,.5,.95),(.2,.33,.8),(.27,.4,.85)),
-    land=lambda x,b:-17*ease(7.5,13,b-.25*np.clip(x-4,0,40)+1.2*noise(x,b,4))+.5*noise(x,b,4,3)*ease(4,8,np.abs(x-.5)),
-    ground=[1228,1224,1203,1207],paint=lambda x,b:(lambda p,s:np.stack([p,0*x,(1-p)*(1-s),(1-p)*s],-1))(ease(-3.5,-1.2,x-.25*b+1.5*noise(x,b,2))*(1-ease(5,7,b+1.5*noise(x,b,2,4)))*(1-.45*ease(.55,.75,noise(x,b,1.3,6))),ease(.35,.65,noise(x,b,3,5))),
-    things=q('''SYS_WAF_CastleTowerRound001 1040 205 0 top=18
-SYS_WAF_CastleTowerRoundRoof001 1040 205 0 top=34
-SYS_WAF_CastleFoundationStraight004 1180 196 -12 top=17
-SYS_WAF_CastleFoundationStraight004 1440 188 -12 top=17
-SYS_WAF_CastleFoundationStraight004 1710 180 -12 top=17
-SYS_WAF_CastleFoundationStraight004 1180 197 -12 top=7
-SYS_WAF_CastleFoundationStraight004 1440 189 -12 top=7
-SYS_WAF_CastleFoundationStraight004 1710 181 -12 top=7
-SYS_WAF_CastleTowerRound002 1525 178 0 top=27
-SYS_WAF_CastleKeep001 1230 260 10 top=48
-SYS_WAF_CastleTower001 1480 250 0 top=52
-SYS_WAF_CastleTowerRoof001 1480 250 0 top=64
-SYS_WAF_CastleSpire001 1380 270 0 top=66
-SYS_STR_BridgeLarge001 640 330 6 top=56
-SYS_CSB_TheFairWindsFarDraw001 690 900 60 top=150
-SYS_WAF_CastleTower001 210 330 0 top=45
-SYS_WAF_CastleTowerRoof001 210 330 0 top=61
-ROK_SYS_Limestonecliff001 960 420 0 top=70
-ROK_SYS_Limestonewaterfall001 980 430 0 top=78
-ROK_SYS_Limestonecliff002 1700 420 0 top=95
-ROK_SYS_Limestonecliff003 1200 480 0 top=95
-ROK_SYS_Limestonecliff003 150 520 0 top=60
-ROK_SYS_BeachRockLarge004 800 150 0 top=6
-ROK_SYS_BeachRockLarge002 950 130 0 top=3
-ROK_SYS_BeachRockLarge001 1130 90 0 top=-3
-ROK_SYS_BeachRockLarge004 1290 70 60 top=-1
-ROK_SYS_BeachRockLarge001 1520 34 0 top=1.2
-ROK_SYS_BeachRockLarge003 1700 24 80 top=2
-ROK_SYS_BeachRockLarge001 290 24 30 top=2.2
-SYS_STR_HarborChainMechanism001 830 66 30 top=3.2
-TRE_SYS_UmbrellaPine001 55 23 0 up=-6
-TRE_SYS_OliveTree002 330 21 0 top=3.4
-TRE_SYS_UmbrellaPine003 760 110 0 top=12
-TRE_SYS_Carob003 1130 120 0 top=6
-TRE_EVE_U34ItalianCypress002 1215 215 0 top=36
-TRE_EVE_U34ItalianCypress001 1410 210 0 top=38
-TRE_SYS_CorkOak002 1790 13.5 0 up=-1
-VEG_SYS_Agave003 1570 10.3 0
-VEG_SYS_Agave002 1480 11.4 40
-VEG_SYS_GoldenGorse001 210 14 0
-VEG_SYS_GoldenGorse003 340 17 0 top=2.1
-VEG_SYS_GoldenGorse001 1830 7.2 30
-VEG_SYS_OrangeDaylily002 1880 5.2 0
-VEG_SYS_GoldenGorse002 1640 30 0 up=3
-ROK_GRY_AuridonSmall001 30 10.5 0
-VEG_BSH_WrothgarThorny001 1680 12 0'''),grass=[(11,40,(380,1260),(10,13),.85),(3,20,(560,900),(9.5,12),.5),(23,30,(900,1240),(8.4,10.5),.9),(23,40,(60,400),(9,13),.8),(28,20,(1500,1900),(8,13),.6)])
-SETS['necrom']=dict(sky=932,high=2.5,fog=(40,620),air=((.48,.54,.78),(.4,.46,.7),(.3,.38,.68)),
-    land=lambda x,b:-4.5*ease(-6,-10,x-.15*b)*ease(7,12,b)*(1-ease(40,50,b))+1.6*ease(10,24,b)*ease(0,16,x)-7*ease(40,75,b)*(1-ease(12,40,x))+.9*noise(x,b,7,2)*ease(5,10,b)+.3*noise(x,b,2.5,5)*ease(2,5,np.abs(x-.4)),
-    ground=[1237,1133,898,1258],paint=lambda x,b:(lambda p,s:np.stack([p*(1-s),(1-p)*(1-s),(1-p)*s,p*s],-1))((1-ease(1.5,4,np.abs(x-.2)+2*noise(x,b,1.8)))*(1-ease(5,8,b)),ease(.35,.65,noise(x,b,3,5))),
-    things=q('''ROK_GRY_Auridon001 70 44 200 top=14
-ROK_GRY_Auridon_Cliff001 180 84 24 top=17
-ROK_GRY_Auridon001 420 110 60 top=18
-ROK_VOL_TLVOverhang002 340 92 20 top=27
-VEG_FUG_GiantMushroom005 430 130 0 top=40
-VEG_FUG_VRDmushroom001 250 125 0 top=27
-VEG_FUG_VRDFunnelMushroom004 545 62 0 top=12
-VEG_FUG_PinkKnight005 225 27 0
-VEG_FUG_PinkKnight003 410 32 0
-VEG_FUG_PinkKnight001 450 29 60
-VEG_FUG_VRDmushroom003 740 260 0 top=42
-VEG_FUG_VRDmushroom005 870 300 0 top=36
-VEG_FUG_VRDmushroom001 660 280 0 top=30
-VEG_FUG_VRDmushroom001 1230 210 0 top=27
-ROK_VOL_Necrom004 870 430 0 top=150
-ROK_VOL_Necrom003 930 440 20 top=142
-ROK_VOL_Necrom001 1190 460 0 top=132
-TLV_STR_NECDome001 1085 430 0 top=118
-TLV_STR_NECBuilding002 1030 420 0 top=98
-TLV_STR_NECBuilding002 1140 420 0 top=98
-TLV_STR_NECBuilding002 1000 415 0 top=83
-TLV_STR_NECBuilding002 1085 412 0 top=83
-TLV_STR_NECBuilding002 1170 415 0 top=83
-TLV_STR_NECTowerSpike001 990 400 0 top=118
-TLV_STR_NECTowerSpike001 1260 410 0 top=114
-TLV_STR_NECDome003 945 300 0 top=46
-TLV_STR_NECBuilding001 945 300 0 top=36
-ROK_GRY_Auridon002 1090 130 0 top=14
-ROK_GRY_Auridon001 1260 120 0 top=10
-VEG_FUG_VRDFunnelMushroom003 1230 84 0 top=14
-VEG_FUG_GiantChanterelle004 1250 100 0 top=18
-VEG_FUG_VRDBloodTooth001 1350 46 0
-VEG_FUG_VRDmushroom008 1380 170 0 top=38
-VEG_FUG_VRDFunnelMushroom001 1440 60 0 top=17
-VEG_FUG_VRDMedMush002 1290 33 0
-VEG_FUG_VRDInkCap006 1300 36 0
-ROK_GRY_Auridon_Cliff002 1680 130 -10 top=24
-VEG_FUG_VRDmushroom002 1570 74 0 top=24
-ROK_VOL_VRDLavaFlowA001 1650 44 40 up=-3
-ROK_GRY_Auridon003 1850 24 30 up=-1
-VEG_FUG_VRDXylaria004 1560 18 0
-VEG_FUG_VRDInkCap003 1700 78 0 up=-4
-VEG_FUG_PinkKnight004 1900 16 0 up=1.5
-VEG_FUG_VRDStinkhorn002 95 16 0
-VEG_FUG_VRDStinkhorn004 1180 27 0
-VEG_FUG_GiantChanterelle003 890 50 0 top=7
-VEG_FUG_VRDSmMushroom001 915 32 0
-ROK_GRY_Auridon005 500 12.5 20 up=-.35
-ROK_GRY_Auridon004 1170 36 0 up=-.8
-ROK_GRY_AuridonSmall001 1510 5.9 40 up=-.55
-VEG_FUG_VRDBloodTooth002 1740 4.35 0
-VEG_BSH_VRDFern001 1040 7.6 0 up=-.35
-VEG_BSH_VRDFern002 1200 7.9 60 up=-.35
-VEG_BSH_VRDFern003 110 5 0 up=-.3
-VEG_BSH_VRDFern004 420 4.4 40 up=-.3
-VEG_FLR_VRDPitcherFlowers003 250 14 0 up=-.9
-VEG_FLR_GoldenrodCluster003 1440 15 0
-VEG_FLR_GoldenrodCluster004 1560 14 50
-VEG_FLR_GoldenrodCluster001 1810 7 0 up=.3
-VEG_FLR_GoldenrodCluster002 1880 6 0 up=.3
-TRE_DEC_AuridonSapling003 800 42 0'''),grass=[(6,40,(0,240),(8,13),.8),(24,30,(440,1000),(12,17),.8),(23,40,(300,1700),(18,34),.55),(11,50,(1280,1640),(9,14),.7),(21,30,(1500,1800),(13,18),.5)])
-SETS['coldharbour']=dict(sky=191,high=3.0,fog=(4,170),dim=.34,air=((.045,.05,.15),(.02,.022,.07),(.05,.056,.17)),
-    land=lambda x,b:1.5*ease(8,22,b)*ease(2,10,x)+.5*noise(x,b,5,2)*ease(3,7,b)+5*ease(60,95,b),
-    ground=[618,539,617,544],paint=lambda x,b:(lambda p,s:np.stack([p*(1-s),(1-p)*(1-s),p*s,(1-p)*s],-1))(1-ease(1.5,4,np.abs(x-.2)+2*noise(x,b,1.8)),ease(.35,.65,noise(x,b,2.5,5))),
-    things=q('''CLD_DUC_DoorWayCharacterSelect001 1130 62 180 up=3
-CLD_DUC_NirnPortal001 1120 110 0 up=-2
-CLD_DUC_WheelofTorment001 230 40 0 up=4 tilt=90
-PFX_WTR_GenPortal001 1085 52 90 up=5
-CLD_DUC_GlowCrystalGrnd003 1100 46 0 up=4.5 tilt=75
-CLD_DUC_GlowCrystalGrnd001 1110 48 0 up=5 tilt=80
-ROK_VOL_ColdHarbor004 120 60 0 up=-4
-ROK_VOL_ColdHarbor002 420 84 40 up=-3
-ROK_VOL_ColdHarbor003 660 110 0 up=-3
-ROK_VOL_ColdHarborCliff003 260 130 0 up=-6
-ROK_VOL_ColdHarborCliff001 1000 170 0 up=-10
-ROK_VOL_ColdHarborCliff002 1650 120 0 up=-8
-ROK_VOL_ColdHarbor002 1700 62 120 up=-5
-ROK_VOL_CHSmallPointed001 1420 30 0
-ROK_VOL_CHSmallPointed002 1560 27 60
-ROK_VOL_CHSmallPointed001 1730 24 180
-ROK_VOL_CHSmallPointed004 1330 34 0
-ROK_VOL_CHSmallPointed003 1150 36 0
-ROK_VOL_CHSmallPointed004 830 32 0
-CLD_DUC_Chain001 640 50 30 up=14
-CLD_DUC_Chain001 1330 56 110 up=15
-TRE_DED_ColdHarbor002 560 62 0
-TRE_DED_ColdHarbor001 1480 44 180
-TRE_DED_ColdHarbor005 1830 36 0
-TRE_DED_ColdHarbor004 900 92 0
-TRE_DED_ColdH_FrostSapling001 1120 18 60
-VEG_FUG_CHLightstalk002 1880 14 100
-ROK_VOL_ColdHarbor_Grp001 1650 15 0
-VEG_BSH_ColdH_FrostBush002 1500 6.4 0 up=-.5
-VEG_BSH_ColdH_FrostBush001 1740 6.8 40 up=-.5
-VEG_BSH_ColdHarborBush005 1260 5.6 0 up=-.3
-VEG_BSH_ColdHarborBush004 1640 4.7 60 up=-.3
-VEG_BSH_ColdHBush002 260 5.4 0 up=-.9
-VEG_BSH_ColdHarborClutter001 430 6.5 0 up=-.6''')+some(['VEG_FUG_CHLightstalk005','VEG_FUG_CHLightstalk004'],14,(1500,1900),(11,19),6)+some(['VEG_FUG_CHLightstalk005'],6,(520,900),(18,26),7),
-    lights=[(1100,42,6,(.45,.6,1),22,40),(1850,13,3,(.5,.7,1),3,8),(470,38,2,(.3,.9,1),4,12)],grass=[(8,60,(60,760),(10,18),.9),(8,70,(880,1750),(7.5,14),.9),(29,60,(500,1500),(16,34),.5)])
-SETS['goldroad']=dict(sky=740,high=6.0,fog=(40,700),
-    land=lambda x,b:-3.5*ease(9,24,b)*(1-ease(60,98,b))+4*ease(80,99,b)*ease(0,10,np.abs(x-8))+.8*noise(x,b,8,2)*ease(6,12,b)+.35*noise(x,b,3,5)*ease(2.5,5,np.abs(x-.4)),
-    ground=[1311,1286,1283,1288],paint=lambda x,b:(lambda p,s:np.stack([(1-p)*(1-s)*.5,(1-p)*(1-s)*.5+(1-p)*s*.4,(1-p)*s*.6,p],-1))((1-ease(1.3,3,np.abs(x-.3-.25*np.sin(b*.35)*ease(4,9,b))+1.3*noise(x,b,1.6)))*(1-ease(40,60,b)),ease(.35,.65,noise(x,b,3,5))),
-    things=q('''COL_STR_DBHCastle001 1180 360 24 top=62
-COL_STR_Tower001 1010 330 0 top=58
-COL_STR_CathedralEXT001 860 480 30 top=90
-COL_STR_HouseMedium001 1390 250 20 top=22
-COL_STR_HouseMedium002 940 230 -40 top=18
-ROK_CHL_Hillside001 1180 400 0 top=16
-ROK_CHL_Hillside002 620 300 0 top=22
-ROK_CHL_Cliff003 1600 320 0 top=40
-TRE_CHL_OakFall001 330 30 0
-TRE_CHL_OakFall002 60 20 60 up=-1
-TRE_CHL_MapleFallYellow003 560 62 0
-TRE_CHL_BeechYellow004 740 80 40
-TRE_CHL_MapleFall003 210 58 0
-TRE_CHL_MapleFall001 860 105 0
-TRE_CHL_OakFall001 1500 76 90
-TRE_CHL_BeechYellow003 1640 42 0
-TRE_CHL_MapleFallYellow001 1380 58 0
-TRE_CHL_OakFall002 1900 19 200 up=-1
-TRE_CHL_MapleFall002 1270 120 0
-TRE_CHL_BeechYellow001 1740 90 0
-TRE_EVE_U34ItalianCypress002 1060 180 0
-TRE_EVE_U34ItalianCypress001 1110 200 0
-TRE_EVE_U34ItalianCypress002 1330 190 0
-ROK_CHL_Lg002 1830 90 0 up=-8
-TRE_CHL_OakLog002 1720 22 60 up=.2
-ROK_GRY_Auridon005 330 10 20 up=-.4
-VEG_CHL_LeafPile001 480 14 0 up=-.9
-VEG_CHL_LeafPile002 1700 16 0 up=-1.3
-TRE_CHL_MapleBushesFall001 1750 11 0
-TRE_CHL_OakBushFall002 180 9 0
-TRE_CHL_OakBushFall003 1330 24 0
-VEG_CHL_BayberryShrub001 1480 8.6 0
-VEG_CHL_GrassTallBrown001 1620 7 0 up=-1
-VEG_CHL_GrassTallBrown004 60 6 0 up=-1.2
-VEG_SYS_SunflowerField003 560 26 0''')+[('VEG_CRP_GrapeVine001',1040+62*c+14*r,48+9*r,90,{}) for r in range(4) for c in range(7)],grass=[(12,40,(380,820),(9,16),.6),(9,50,(1180,1800),(8,15),.6),(26,30,(300,1500),(20,50),.45),(12,10,(60,500),(5.5,8),.4)])
+W=1.3241   # the width of most of the pictures measured, against 1920
+wander=lambda w,s=1.6,f=(5,8):lambda x,b:(1-ease(w[0],w[1],np.abs(x-.2)+1.6*noise(x,b,s)))*(1-ease(f[0],f[1],b))
+def four(p,s):return np.stack([p*(1-s),(1-p)*(1-s),(1-p)*s,p*s],-1)
+SETS['aldmeri']=dict(pic=(1.3142,0,0),sky=150,high=.75,fog=(25,420),hides=.9,air=((.46,.53,.66),(.2,.27,.42),(.17,.22,.3)),near=(9,16),
+    land=lambda x,b:-1.5*ease(1.9,3.6,x+.35*noise(x,b,2)+.03*b)*ease(2.6,4.6,b)+.1*noise(x,b,3,2),
+    ground_at=[(200,(-.1,),16),(450,(-.15,),16),(300,(-.2,),26),(520,(-.2,),26),(200,(-.2,),42),(300,(-.2,),42),(60,(-.1,),40),(520,(-.1,),38),(640,(-.3,),40),(760,(-1.6,),18),(950,(-1.7,),16),(1100,(-1.7,),22),(900,(-1.5,),34),(1000,(-.9,),47),(1250,(.3,),16),(1400,(.8,),18),(700,360,60),(300,330,110),(900,300,130),(1200,250,90)],
+    ground=[532,529,527,533],paint=lambda x,b:(lambda p:np.stack([p,(1-p)*(1-ease(.4,.6,noise(x,b,5,1))),(1-p)*ease(.4,.6,noise(x,b,5,1)),0*x],-1))((1-ease(.9,2.0,x+.9*noise(x,b,1.6)))*(1-ease(.6,.85,noise(x,b,1.1,4))*.55)*(1-ease(34,42,b))),
+    things=q('''GEN_LSB_BannerAldmeriStandard001 88 4.2 0
+AYL_RUN_Arch004 300 36 82 row=8 free=1
+TRE_DEC_CherryBlossom_002 400 44 40 row=5
+TRE_DEC_CherryBlossom_002 320 62 200 foot=340
+TRE_CHL_MapleFall003 770 95 70 foot=350
+TRE_DEC_CherryBlossom_002 1130 21 20 row=-175 free=1
+TRE_DEC_Auridon_CherryBlossom003 1000 26 130 row=-120 free=1
+TRE_DEC_AuridonMediumTree001 540 46 0 foot=335
+TRE_DEC_AuridonMediumTree002 90 48 90 foot=430
+TRE_DEC_AuridonSapling001 245 36 0 foot=420
+TRE_DEC_AuridonSapling002 590 42 60 foot=365
+TRE_DEC_AuridonMediumTree003 690 120 30 foot=330
+TRE_DEC_AuridonMediumTree002 620 130 90 foot=325
+TRE_DEC_AuridonMediumTree001 960 55 90 row=90
+ROK_CHL_Waterfall002 1080 47 0 row=165
+ROK_CHL_WaterfallWater002 1080 47 0 row=185 free=1
+ROK_GRY_Auridon001 1230 46 120 row=120
+ROK_GRY_Auridon002 950 60 10 row=250
+ROK_GRY_Auridon_Cliff003 380 170 0 row=190
+ROK_GRY_Auridon_Mountain001 640 420 0 row=200
+ROK_GRY_Auridon_Cliff001 1000 120 0 row=130
+ROK_GRY_Auridon005 1060 15 70 top=-.35
+ROK_GRY_AuridonSmall001 1035 8.0 30 top=-.25
+ROK_GRY_Auridon004 1290 18 0 top=.8
+TRE_SKR_WhitePineLog003 1070 12.5 62 row=395
+VEG_BSH_Greenshade_Ferns001 765 5.8 10 up=-.1
+VEG_BSH_AuridonFern003 700 6.6 120 up=-.1
+VEG_BSH_BigFern001 985 4.3 50 row=545
+VEG_BSH_Greenshade_Ferns002 900 4.9 50 row=560
+VEG_BSH_AuridonFern003 1130 9.5 0 row=365
+VEG_BSH_Greenshade_Ferns003 1250 7.5 0 row=420
+VEG_BSH_BigFern001 1360 6 100 row=450
+VEG_BSH_AuridonGreenHosta_003 60 3.7 0 up=-.3
+VEG_BSH_AuridonGreenHosta_001 130 4.0 70 up=-.35
+VEG_BSH_AuridonGreenHosta_002 1340 3.5 20 row=745
+VEG_BSH_AuridonGreenHosta_001 215 20 0
+VEG_BSH_Greenshade_Ferns001 250 24 0
+VEG_AQA_MRKLily003 1000 16 0 top=-.72
+VEG_AQA_MRKLily001 900 24 0 top=-.7'''),grass=[(11,0,(600,900),(6.5,10),.6),(28,10,(430,700),(14,40),.35),(28,0,(1130,1450),(5,12),.6),(0,0,(1050,1450),(3.6,6),.5),(28,0,(190,420),(22,40),.4)])
+SETS['ebonheart']=dict(pic=(1.3142,0,0),sky=354,high=1.25,fog=(40,420),hides=.9,air=((.62,.68,.78),(.34,.4,.52),(.22,.26,.34)),near=(7,13),
+    land=lambda x,b:-1.9*ease(5.0,8.2,b-.32*np.clip(x,-9,40)+1.0*noise(x,b,3))+.12*noise(x,b,3,3)+.5*ease(3.2,7,x)*(1-ease(8,14,b)),
+    ground_at=[(250,(-2.6,),22),(450,(-2.8,),26),(700,(-2.8,),30),(900,(-2.6,),30),(450,(-2.8,),55),(700,(-2.7,),60),(1000,(-2.2,),42),(250,360,62),(330,345,75),(520,350,90),(660,338,85),(850,345,80),(760,270,110),(1080,345,55),(1250,330,40),(1400,420,14),(1300,360,24),(100,370,55),(80,(-1.5,),16)],
+    ground=[493,477,476,494],paint=lambda x,b:(lambda p,s:np.stack([p,(1-p)*(1-s),(1-p)*s*(1-ease(.55,.7,noise(x,b,3,7))),(1-p)*s*ease(.55,.7,noise(x,b,3,7))],-1))((1-ease(1.5,3.2,np.abs(x-.1)+1.2*noise(x,b,2)))*(1-ease(3.4,6,b+1.3*noise(x,b,2))),ease(.45,.65,noise(x,b,4,6))),
+    things=q('''GEN_LSB_BannerEbonheartStandard001 98 4.15 0
+NOR_CSB_MerchantBoat001 1085 29 72 top=3.9 free=1
+NOR_STR_SnowHouseSmall002 1085 84 -24 row=160
+TRE_EVE_emwhitepinesnow001 340 62 0 foot=345
+TRE_EVE_emwhitepinesnow005 230 48 50 foot=360
+TRE_EVE_emwhitepinesnow004 520 82 90 foot=345
+TRE_EVE_emwhitepinesnow002 470 70 0 foot=345
+TRE_EVE_emwhitepinesnow001 690 84 130 foot=330
+TRE_EVE_emwhitepinesnow003 800 90 20 foot=320
+TRE_EVE_emwhitepinesnow005 870 76 0 foot=335
+TRE_EVE_emwhitepinesnow004 960 100 60 foot=300
+TRE_EVE_emwhitepinesnow001 1390 46 0 foot=340
+TRE_EVE_emwhitepinesnow002 1240 48 80 foot=330
+TRE_EVE_emwhitepinesnow002 1330 20 80 foot=385
+TRE_EVE_emwhitepinesnow005 30 34 10 foot=400
+TRE_EVE_emwhitepinesnow001 130 75 200 foot=345
+TRE_EVE_emwhitepinesnow004 1150 90 60 foot=300
+ROK_GRY_EastMarch_CliffS001 640 110 0 row=120
+ROK_GRY_EastMarch_CliffS002 1010 140 10 row=70
+ROK_GRY_EastMarch_CliffS003 600 420 0 row=-30
+ROK_GRY_EastMarchS001 300 90 30 row=190
+ROK_GRY_EastMarchS003 620 74 0 row=290
+ROK_GRY_EastMarchS004 740 72 90 row=300
+TRE_DED_LogPile002 250 55 10 row=330
+ROK_GRY_EastMarchSmallSC001 470 15 40 top=-.9
+VEG_BSH_WrothgarEvergreenSnow005 285 7.6 0 up=-.1
+VEG_BSH_WrothgarEvergreenSnow004 180 9.5 60 up=-.1
+VEG_BSH_WrothgarEvergreenSnow005 1290 5.9 120 up=-.3
+VEG_BSH_WrothgarEvergreenSnow004 1200 6.6 30 up=-.3
+VEG_BSH_WrothgarEvergreenSnow001 1400 7.5 0 up=-.2
+VEG_BSH_WrothgarEvergreenSnow005 1420 4.6 0 up=-.5
+VEG_BSH_SnowStickDead001 1075 7.2 0
+VEG_BSH_SnowStickDead002 1120 8.5 40'''),grass=[(19,0,(1050,1450),(6,12),.5),(30,0,(150,420),(7,11),.5)])
+SETS['daggerfall']=dict(pic=(1.3142,0,0),sky=194,high=6.0,fog=(40,520),hides=.9,air=((.52,.6,.74),(.24,.34,.56),(.24,.26,.3)),near=(9,18),
+    land=lambda x,b:.1*noise(x,b,6,2)*ease(3,9,b),
+    ground_at=[(300,452,40),(100,450,40),(200,452,44),(400,440,44),(450,430,45),(600,395,55),(700,370,60),(500,300,130),(600,285,200),(430,330,90),(820,430,24),(1050,475,22),(1300,470,20),(900,360,60),(1250,330,60)],
+    ground=[330,328,430,327],paint=lambda x,b:(lambda p,s:np.stack([p,(1-p)*(1-s),(1-p)*s,0*x],-1))((1-ease(2.2,4.0,np.abs(x-.1)+1.4*noise(x,b,2)))*(1-ease(2.2,4.4,b+1.4*noise(x,b,2.2,3))),ease(.5,.7,noise(x,b,6,5))),
+    things=q('''RED_CEM_Necropolis_WallsShort001 1180 15 0 row=345
+GEN_LSB_BannerDaggerfallStandard001 78 5.5 0
+RED_RUN_Arch002 272 41 0 row=6 free=1
+RED_RUN_Stairs003 298 37 90 row=350 free=1
+RED_RUN_Column001 190 47 0 row=262 free=1
+RED_RUN_Column001 412 48 0 row=285 free=1
+RED_RUN_Arch002 690 52 68 row=46 free=1
+RED_WAF_WallsLargeTower001 600 275 0 row=50 free=1
+TRE_DES_Palm001 838 31 0 row=-95
+TRE_DES_Palm002 388 82 40 foot=325
+TRE_DES_Palm002 470 130 0 foot=330
+TRE_DES_Palm001 60 60 0 foot=430
+RED_CEM_Necropolis_LionStatue 1035 11.2 -26 row=-25 free=1
+RED_CEM_Necropolis_WallsShort001 1290 21 0 row=330
+RED_CEM_Necropolis_WallsShort001 1230 12.5 70 row=432
+ROK_TAN_AlikrCliff005 1420 85 0 row=-90
+ROK_TAN_AlikrCliff002 1400 60 30 row=-20
+ROK_TAN_AlikrRock001 400 150 0 row=112
+ROK_TAN_AlikrMountain002 150 330 0 row=90
+ROK_TAN_AlikrRock004 40 48 0 row=230
+ROK_TAN_AlikirSmall004 960 13 0 up=-.2
+ROK_TAN_AlikirSmall004 1000 12 90 up=-.3
+ROK_TAN_AlikirSmall001 1400 11 20 up=-.9
+VEG_BSH_AlikirCluster004 1380 12.5 0
+VEG_BSH_AlikirCluster002 1230 15 0'''),grass=[(9,60,(890,1140),(14,20),1),(9,20,(900,1120),(12,15),.7),(6,30,(1250,1450),(10,16),.6)])
+SETS['greymoor']=dict(pic=(W,0,0),sky=990,dim=.85,high=1.9,fog=(70,900),hides=.9,air=((.6,.66,.78),(.3,.36,.5),(.2,.24,.31)),near=(9,16),
+    land=lambda x,b:.12*noise(x,b,3,4)*ease(1,4,np.abs(x-.2)),
+    ground_at=[(300,490,14),(600,485,14),(900,490,14),(1200,470,14),(400,(-2.6,),30),(700,(-2.9,),32),(1000,(-2.6,),30),(500,(-2.9,),48),(800,(-2.9,),48),(450,392,62),(620,390,66),(750,385,66),(900,392,58),(1060,408,42),(1250,410,40),(1400,420,24),(45,345,23),(150,395,26),(700,330,110),(950,320,100),(250,330,80)],
+    ground=[1092,1090,1099,1072],paint=lambda x,b:four(wander((1.2,3.2),2,(7,11))(x,b),ease(.4,.65,noise(x,b,2.6,5))),
+    things=q('''ROK_SKR_MountainLG002 330 240 30 row=205
+ROK_SKR_MountainLG003 180 210 0 row=230
+ROK_SKR_MountainLG002 1000 260 90 row=90 stack=1
+TRE_SKR_ScotsPine003 200 70 0 foot=360
+TRE_SKR_ScotsPine003 980 90 0 foot=350
+TRE_SKR_WhitePine004 40 21 0 foot=350
+TRE_SKR_WhitePine004 325 24 50 foot=378
+TRE_SKR_WhitePine004 452 52:392 0
+TRE_SKR_WhitePine004 540 155:335 90
+TRE_SKR_WhitePine004 678 125:358 10
+TRE_SKR_WhitePine002 862 10:345 140
+TRE_SKR_WhitePine004 908 150:388 0
+TRE_SKR_WhitePine002 1062 42 200 foot=408
+TRE_SKR_WhitePine002 1335 12 30 foot=500
+TRE_SKR_WhitePine003 1200 90 0 foot=330
+TRE_SKR_WhitePine004 1440 34 0 foot=400
+TRE_SKR_WhitePine004 618 165:260 0
+TRE_SKR_WhitePine004 755 165:270 0
+TRE_SKR_Mahogany002 605 322:412 0
+TRE_SKR_Mahogany002 745 272:365 60
+SKR_STR_VampireBridgeLargeTower001 755 470 0 row=2 free=1
+ROK_SKR_Mountain001 560 1250 0 row=2 free=1
+ROK_SKR_Waterfall003 800 190 0 row=205
+ROK_SKR_MountainLG002 690 215 0 row=160
+ROK_SKR_MountainLG003 900 190 90 row=150
+ROK_SKR_LG001b 330 120 0 row=262
+ROK_SKR_LG001c 500 100 60 row=325
+ROK_SKR_LG001a 1180 75 60 row=120
+ROK_SKR_LG001c 1090 62 0 row=330
+ROK_SKR_CliffLG001 1100 110 0 row=75
+ROK_SKR_CliffLG002 1390 72 0 row=80
+ROK_SKR_LG001c 130 75 20 row=285
+ROK_SKR_LG001b 560 180 0 row=230
+ROK_SKR_LG001c 860 70 20 row=375
+TRE_CHL_OakLog002 235 13.5 104 row=322
+TRE_SKR_WhitePineLog003 100 12 70 row=385
+TRE_SKR_WhitePineLog001 845 11 0 row=392
+VEG_BSH_VRDYellowFern002 598 9.6 0
+VEG_BSH_VRDYellowFern003 680 12 40
+VEG_BSH_VRDYellowFern002 750 13 80
+VEG_BSH_VRDYellowFern003 365 12.5 0
+VEG_BSH_RMFernsDry001 320 10.5 100
+VEG_BSH_RMFernsDry002 420 10.8 0
+VEG_BSH_RMFernsDry003 520 11.5 0
+VEG_BSH_RMFernsDry001 700 12 30
+VEG_BSH_RMFernsDry002 800 13 0
+VEG_CHL_SwordFern003 130 6.4 0
+VEG_CHL_SwordFern001 20 6.0 30
+VEG_CHL_SwordFern003 985 4.7 0
+VEG_CHL_SwordFern004 1000 7.6 60
+VEG_CHL_SwordFern001 920 8.2 10
+VEG_CHL_SwordFern002 1100 6.6 90
+VEG_CHL_SwordFern001 1230 6.0 40
+VEG_CHL_SwordFern002 1340 6.2 0
+VEG_CHL_SwordFern004 1430 5.6 120
+VEG_CHL_SwordFern001 820 10.5 120
+VEG_BSH_WrothgarThorny001 250 17 0
+VEG_BSH_WrothgarThorny002 1210 11 0
+VEG_BSH_WrothgarThorny001 1430 12 0''')+some(['VEG_CHL_SwordFern001','VEG_CHL_SwordFern002','VEG_BSH_VRDFern003'],7,(880,1440),(7.5,11),3)+some(['VEG_CHL_BayberryShrub001','VEG_BSH_WrothgarThorny001'],9,(60,1400),(20,34),5),
+    grass=[(23,0,(0,400),(5.5,9),.35),(9,0,(430,560),(12,15),.7),(23,0,(1050,1450),(4.5,8),.5),(28,0,(1100,1450),(9,14),.5)])
+SETS['blackwood']=dict(pic=(W,0,0),sky=932,high=5.9,fog=(35,330),hides=.95,dim=.8,air=((.3,.36,.66),(.17,.21,.45),(.13,.17,.36)),near=(6.2,11),
+    land=lambda x,b:.12*noise(x,b,3,5)*ease(1.5,4,np.abs(x-.3))-.5*ease(3.6,6.5,b)*np.exp(-((x-1)/2.2)**2),
+    ground_at=[(780,(-6.9,),38),(800,(-6.9,),48),(700,(-6.7,),30),(300,430,88),(430,480,58),(250,470,50),(560,470,60),(900,455,66),(1050,440,70),(1250,430,60),(1350,440,36),(650,410,130),(760,400,130),(800,318,190),(1000,400,140),(1250,390,130),(150,500,16),(80,470,16),(1100,500,13),(1300,480,12),(640,(-5.4,),18),(820,(-5.6,),18)],
+    ground=[1130,1133,1135,1202],paint=lambda x,b:(lambda p,s:np.stack([p*(1-s*.5),(1-p)*(1-s)+p*s*.5,(1-p)*s,0*x],-1))(wander((1.0,2.8),1.8,(3,5))(x,b),ease(.35,.65,noise(x,b,3.5,5))),
+    things=q('''BRE_STR_TowerLarge001 20 100 0 row=-120 free=1
+TRE_BAD_SouthernOak001 500 210 0 foot=360
+BRE_WAF_CityWalls_GateWithTowers001 150 96 24 row=62
+BRE_WAF_CityWalls_NarrowWithTower001 480 126 20 row=105
+BRE_WAF_CityWalls_StandardWithTower001 385 128 20 row=128
+BRE_WAF_CityWalls_StandardWithTower001 600 215 0 row=222
+BRE_STR_TowerSmall001 408 158 0 row=38 free=1
+BRE_STR_TowerMedium001 265 150 0 row=-30 free=1
+BRE_STR_BridgeSmall001 760 92 62 row=426 free=1
+TRE_BAD_Willow003 455 272:432 0
+TRE_BAD_Willow002 545 262:368 50
+TRE_BAD_Willow004 693 290:405 0
+TRE_BAD_Willow002 820 308:428 80
+TRE_BAD_Willow003 850 252:392 0
+TRE_BAD_SouthernOak001 812 165:312 0
+TRE_BAD_SouthernOak003 995 155:428 60
+TRE_BAD_SouthernOak002 1230 175:415 0
+TRE_BAD_SouthernOak001 655 180:292 90
+TRE_BAD_SouthernOak002 1140 95:290 0
+TRE_BAD_SouthernOak001 1400 160:400 0
+TRE_BAD_SouthernOak004 1560 15 120 foot=520
+TRE_BAD_SouthernOak005 -95 11 30 foot=520
+TRE_BAD_SwampBirch001 760 330:432 0
+TRE_BAD_SwampBirch002 1015 355:475 0
+AYL_RUN_Arch002 742 150:225 70 free=1
+ROK_GRY_Auridon_Mountain001 590 640 0 row=82 free=1
+ROK_GRY_Auridon_Mountain002 830 760 30 row=108 free=1
+ROK_GRY_Auridon002 580 365:456 0
+ROK_GRY_Auridon001 130 60 0 row=350
+VEG_BAD_Butterweed003 185 4.8 0 up=-.55
+VEG_BAD_Butterweed003 272 7.2 60 up=-.6
+VEG_BAD_Butterweed002 385 18 0
+VEG_BAD_Butterweed003 748 6.2 20 row=558
+VEG_BAD_Butterweed003 815 4.75 0 row=616
+VEG_BAD_Butterweed003 955 4.9 0 row=618
+VEG_BAD_Butterweed004 1370 4.0 0 row=335
+VEG_BAD_Green001 50 6.2 0 up=-.3
+VEG_BAD_Green003 1290 11 40 up=.3
+VEG_BAD_Green001 1180 14 0
+VEG_BAD_Green002 1430 8 0
+VEG_BSH_VRDFern001 90 5.0 0 up=-.2
+VEG_BSH_VRDFern003 10 4.2 0 up=-.2
+VEG_BSH_VRDFern002 1290 4.9 0 up=-.3
+VEG_BSH_VRDFern003 1400 3.9 90 up=-.4
+VEG_BSH_VRDFern001 1420 5.2 30 up=-.1
+VEG_BSH_VRDFern002 1330 3.5 200 up=-.75
+VEG_BSH_ABARushes002 930 10.5 0
+VEG_BSH_ABARushes001 1000 9.5 60''')+some(['VEG_BAD_SwampIris002','VEG_BAD_SwampIris003','VEG_BAD_SwampIris004'],16,(690,960),(4.5,5.8),4,up=-.5)+some(['VEG_BAD_SwampIris003'],3,(280,320),(4.9,5.2),2,up=-.55),
+    grass=[(28,0,(440,710),(5.6,9),.8),(28,0,(180,330),(7,12),.8),(11,0,(1040,1220),(6,11),.8),(28,0,(1100,1450),(7,12),.6),(0,10,(250,1400),(24,55),.45),(28,0,(1050,1200),(4.5,6),.3),(9,0,(900,1040),(5,6.5),.35)])
+SETS['highisle']=dict(pic=(W,0,0),sky=150,dim=.78,high=8.2,fog=(70,470),hides=1.0,air=((.4,.5,.85),(.22,.32,.66),(.135,.21,.55)),near=(5.5,8.5),
+    land=lambda x,b:.1*noise(x,b,3,3)*ease(1,4,np.abs(x-.5))+1.0*ease(2.2,5,x)*ease(3,7,b),
+    ground_at=[(330,540,9),(600,530,9.2),(850,500,9.8),(1000,485,10.5),(1200,500,9),(1380,405,10.5),(1300,395,16),(60,470,10),(200,470,13),(500,(-9.5,),16),(700,(-9.5,),16),(900,(-7,),18),(300,(-9.5,),20),(500,(-11,),40),(300,(-12,),90),(450,(-12,),200),(600,(-11,),110),(750,(-9.5,),90),(850,(-8.0,),110),(900,(-7.6,),140),(800,(-8,),160),(1050,(-7.4,),150),(1100,440,60),(1250,380,60),(1200,420,32),(1350,360,40),(1000,(-7.8,),60),(200,(-12,),300),(650,(-9,),200)],
+    ground=[1228,1224,1203,1207],paint=lambda x,b:(lambda p,s:np.stack([p,0*x,(1-p)*(1-s),(1-p)*s],-1))(ease(-2.6,-.6,x-.1*b+1.2*noise(x,b,2))*(1-ease(4.5,6.5,b+1.5*noise(x,b,2,4)))*(1-.45*ease(.55,.75,noise(x,b,1.3,6))),ease(.35,.6,noise(x,b,2.5,5))),
+    things=q('''SYS_WAF_CastleWallStraightRetaining002 765 176 0 row=268 free=1
+SYS_WAF_CastleWallStraightRetaining002 880 171 -2 row=265 free=1
+SYS_WAF_CastleWallStraightRetaining002 998 165 -4 row=260 free=1
+SYS_WAF_CastleWallStraightRetaining002 1118 158 -6 row=248 free=1
+SYS_WAF_CastleWallStraightRetaining002 1245 150 -8 row=236 free=1
+SYS_WAF_CastleTowerRound001 785 180 0 row=248 free=1
+SYS_WAF_CastleTowerRoundRoof001 785 180 0 row=160 free=1
+SYS_WAF_CastleTowerRound001 1150 140 0 row=194 free=1
+SYS_WAF_CastleTowerRound002 930 252 0 row=170 free=1
+SYS_WAF_CastleTowerRoundRoof002 930 252 0 row=88 free=1
+SYS_WAF_CastleKeep001 1020 250 10 row=150 free=1
+SYS_WAF_CastleTowerRound001 1050 235 0 row=45 free=1
+SYS_WAF_CastleTowerRoundRoof001 1050 235 0 row=-25 free=1
+SYS_WAF_CastleTowerRound001 940 285 0 row=40 free=1
+SYS_WAF_CastleTowerRoundRoof001 940 285 0 row=-15 free=1
+SYS_WAF_CastleTowerRound001 1143 205 0 row=135 free=1
+SYS_WAF_CastleTowerRoundRoof001 1143 205 0 row=78 free=1
+SYS_STR_BridgeLarge001 430 300 4 row=262 free=1
+SYS_WAF_CastleTower001 258 245 0 row=258 free=1
+SYS_WAF_CastleTower001 582 265 0 row=262 free=1
+GEN_MIN_HarborCrane001 262 148:264 90 free=1
+GEN_MIN_HarborCrane001 565 165:268 270 free=1
+SYS_WAF_CastleTowerRound001 158 285 0 row=222 free=1
+SYS_WAF_CastleTowerRoundRoof001 158 285 0 row=168 free=1
+SYS_WAF_CastleTowerRound001 650 330 0 row=250 free=1
+SYS_WAF_CastleTowerRoundRoof001 650 330 0 row=205 free=1
+BRE_CSB_Ship001 440 560 60 row=118 free=1
+ROK_SYS_Limestonecliff001 130 430 0 row=40 free=1 stack=2
+ROK_SYS_Limestonewaterfall001 740 420 0 row=110 free=1 stack=2
+ROK_SYS_Limestonecliff003 860 440 0 row=70 free=1 stack=2
+ROK_SYS_Limestonecliff002 1180 340 0 row=40 free=1 stack=2
+ROK_SYS_Limestonecliff003 1330 320 0 row=-10 free=1 stack=2
+ROK_SYS_Limestonecliff003 1000 420 30 row=10 free=1 stack=2
+ROK_SYS_BeachRockLarge004 605 290:408 0
+ROK_SYS_BeachRockLarge002 705 312:410 20
+ROK_SYS_BeachRockLarge001 900 400:500 0
+ROK_SYS_BeachRockLarge003 1010 405:505 60
+ROK_SYS_BeachRockLarge001 830 398:470 30
+ROK_SYS_BeachRockLarge001 1090 62 30 row=345
+GEN_DCK_DockBridgeUp001 632 97 60 row=350 free=1
+TRE_SYS_Carob003 872 312:410 0
+TRE_SYS_Carob001 950 335:412 0
+TRE_SYS_Carob003 778 328:415 90
+TRE_CHL_MapleFallYellow002 1005 302:405 0
+TRE_EVE_U34ItalianCypress002 1068 168:275 0 free=1
+TRE_EVE_U34ItalianCypress001 1250 205:300 0 free=1
+TRE_SYS_Carob003 30 26 0 row=125
+TRE_SYS_CorkOak002 1370 10.2 0 foot=420
+TRE_SYS_OliveTree002 1440 19 0 foot=390
+VEG_SYS_Agave003 1195 8.7 0
+VEG_SYS_Agave002 1240 11.5 40
+VEG_SYS_GoldenGorse003 130 15 0 row=290
+VEG_BSH_WrothgarThorny001 60 10 60
+VEG_SYS_GoldenGorse002 190 15 60
+ROK_TAN_AlikirSmall001 230 11.5 70 row=378
+SYS_WAF_CastleWallStraightRetaining002 1365 148 -8 row=232 free=1
+VEG_SYS_GoldenGorse003 1420 7.5 30 row=400
+VEG_SYS_GoldenGorse002 1300 24 0
+VEG_SYS_GoldenGorse001 1180 30 0
+VEG_SYS_OrangeDaylily002 1425 3.6 0 row=640
+VEG_SYS_OrangeDaylily002 1130 34 0
+ROK_GRY_AuridonSmall001 35 6.4 0 row=458
+VEG_BSH_WrothgarThorny001 1260 13 0
+VEG_BSH_WrothgarThorny002 1420 9 0
+TRE_CHL_MapleBushesFall001 1120 44 0
+TRE_CHL_MapleBushesFall002 1230 46 0'''),grass=[(13,4,(290,660),(7.6,9.4),1),(13,0,(0,290),(6.5,10),.9),(22,0,(680,930),(5.8,7.4),1),(13,0,(700,960),(7.4,9.5),.9),(3,0,(520,640),(7.5,8.5),.5),(23,0,(1060,1380),(7.5,11),.8),(6,10,(1180,1330),(9.5,14),.8)])
+SETS['necrom']=dict(pic=(W,0,0),sky=932,dim=.85,high=.55,fog=(45,470),hides=.95,air=((.42,.5,.82),(.28,.36,.7),(.2,.27,.55)),near=(7,13),
+    land=lambda x,b:.12*noise(x,b,2.5,5)*ease(1,3,np.abs(x-.4))-.3*ease(2.5,4.5,-x)*ease(4,8,b)+.5*ease(2,5,x)*ease(2,7,b),
+    ground_at=[(60,(-1.1,),16),(100,(-1.2,),22),(40,(-1.1,),28),(250,410,24),(200,345,38),(330,330,48),(450,345,40),(600,350,36),(700,345,34),(620,370,20),(850,365,18),(900,300,40),(820,300,60),(1000,290,34),(1100,330,20),(1200,310,24),(1300,360,14),(1400,310,22),(1100,240,70),(900,250,110),(1250,200,90),(600,330,100),(500,320,90)],
+    ground=[1237,1133,898,1258],paint=lambda x,b:four(wander((.9,2.6),1.8,(3,6))(x,b),ease(.35,.65,noise(x,b,3,5))),
+    things=q('''ROK_GRY_Auridon001 80 46 200 row=-25
+ROK_GRY_Auridon001 285 56 60 row=62
+ROK_GRY_Auridon002 445 78 24 row=92
+ROK_GRY_Auridon003 0 22 24 row=262
+VEG_FUG_VRDFunnelMushroom004 410 62 0 row=165 free=1
+VEG_FUG_PinkKnight005 170 222:305 0
+VEG_FUG_PinkKnight003 312 228:314 0
+VEG_FUG_PinkKnight001 285 240:310 60
+VEG_FUG_VRDStinkhorn002 74 283:372 0
+VEG_FUG_VRDmushroom003 575 22:215 0
+VEG_FUG_VRDmushroom005 508 132:272 0
+VEG_FUG_VRDmushroom001 585 165:270 0
+VEG_FUG_VRDmushroom001 558 203:272 0
+VEG_FUG_VRDmushroom001 930 115:235 0
+ROK_VOL_Necrom004 665 440 0 row=-20 free=1
+ROK_VOL_Necrom003 705 450 20 row=10 free=1
+ROK_VOL_Necrom001 900 480 0 row=-20 free=1
+TLV_STR_NECDome003 812 285 0 row=18 free=1
+TLV_STR_NECBuilding002 770 290 0 row=56 free=1
+TLV_STR_NECBuilding002 855 290 0 row=56 free=1
+TLV_STR_NECBuilding002 742 280 0 row=92 free=1
+TLV_STR_NECBuilding002 812 278 0 row=92 free=1
+TLV_STR_NECBuilding002 885 280 0 row=92 free=1
+TLV_STR_NECBuilding001 707 250 0 row=180 free=1
+TLV_STR_NECTowerSpike001 754 300 0 row=-25 free=1
+TLV_STR_NECTowerSpike001 952 310 0 row=-5 free=1
+ROK_VOL_VRDLRG001 805 290 0 row=112
+ROK_GRY_Auridon_Cliff002 1180 115 -10 row=40
+ROK_GRY_Auridon001 1130 80 0 row=130
+ROK_GRY_Auridon001 1330 75 90 row=60
+VEG_FUG_VRDFunnelMushroom001 1030 8:190 0
+VEG_FUG_VRDFunnelMushroom003 1088 95:225 0
+VEG_FUG_VRDFunnelMushroom003 1195 -15:160 0
+VEG_FUG_GiantChanterelle004 940 150:235 0
+VEG_FUG_VRDmushroom002 1440 -50:330 0
+VEG_FUG_VRDXylaria004 1185 62:302 0
+VEG_FUG_VRDInkCap006 970 184:252 0
+VEG_FUG_VRDInkCap006 1000 210:256 90
+ROK_VOL_VRDLavaFlowA001 1215 42 40 row=186
+ROK_GRY_Auridon003 1410 23 30 row=185
+VEG_FUG_VRDStinkhorn004 888 238:270 0
+VEG_FUG_GiantChanterelle003 668 248:322 0
+VEG_FUG_VRDSmMushroom001 690 290:335 0
+VEG_FUG_PinkKnight004 790 245:278 0
+TRE_DEC_AuridonSapling003 608 268:338 0
+TRE_DEC_AuridonSapling003 528 195:300 0
+ROK_GRY_Auridon005 375 8.7 20 row=362
+ROK_GRY_AuridonSmall002 1140 5.1 40 row=538
+VEG_FUG_VRDBloodTooth002 1320 3.3 0 row=590
+VEG_BSH_VRDFern001 780 5.9 0 row=445
+VEG_BSH_VRDFern002 960 6.1 60 row=450
+VEG_BSH_VRDFern001 870 6.6 90 row=450
+VEG_BSH_VRDFern003 60 3.6 0 row=570
+VEG_BSH_VRDFern004 290 3.9 40 row=575
+VEG_BSH_VRDFern004 420 8.0 40 row=405
+VEG_FLR_VRDPitcherFlowers003 200 12.5 0 row=372
+VEG_FLR_GoldenrodCluster003 1070 11.5 0 row=272
+VEG_FLR_GoldenrodCluster004 1170 12 50 row=285
+VEG_FLR_GoldenrodCluster001 1370 5.0 0 row=398
+VEG_FLR_GoldenrodCluster002 1440 4.8 0 row=400
+VEG_FLR_GoldenrodCluster004 1130 30 50
+VEG_BAD_Green003 1350 9.5 0 row=300
+VEG_BAD_Green002 860 22 0
+VEG_BAD_Green001 300 24 0'''),grass=[(6,10,(0,170),(6,10),.9),(28,0,(440,760),(8,12),.9),(23,0,(330,600),(8,13),.8),(23,10,(150,1000),(18,45),.5),(11,0,(930,1180),(7,11),.9),(28,0,(1180,1340),(6.5,9),.7),(21,0,(1130,1330),(10.5,14),.7),(0,0,(600,1000),(13,26),.5)])
+SETS['coldharbour']=dict(pic=(1.765,127,0),sky=191,high=4.0,fog=(8,230),hides=1.0,dim=.42,air=((.1,.105,.29),(.045,.05,.16),(.085,.09,.25)),near=(8,16),
+    land=lambda x,b:.25*noise(x,b,4,2)*ease(2,5,b)+.35*ease(2,5,x)*ease(2,6,b),
+    ground_at=[(100,375,72),(0,390,40),(250,385,45),(450,370,60),(450,300,160),(600,350,45),(720,330,35),(780,340,24),(350,400,24),(650,370,20),(100,400,24)],
+    ground=[618,539,617,544],paint=lambda x,b:(lambda p,s:np.stack([p*(1-s),(1-p)*(1-s),p*s,(1-p)*s],-1))(wander((.9,2.8),1.8,(4,8))(x,b),ease(.35,.65,noise(x,b,2.5,5))),
+    things=q('''CLD_DUC_DoorWayCharacterSelect001 102 70 0 row=204
+CLD_DUC_NirnPortal001 450 175 0 row=-20 free=1
+PFX_WTR_GenPortal001 102 69.5 90 row=235 free=1
+PFX_WTR_GenPortal001 444 105 90 row=172 free=1
+ROK_VOL_ColdHarbor004 95 95 0 row=-15
+ROK_VOL_ColdHarbor002 20 80 40 row=30
+ROK_VOL_ColdHarbor003 290 180 0 row=40
+ROK_VOL_ColdHarborCliff003 180 180 0 row=40
+ROK_VOL_ColdHarborCliff001 560 200 0 row=-10
+ROK_VOL_ColdHarborCliff002 720 110 0 row=20
+ROK_VOL_ColdHarbor002 760 70 120 row=60
+ROK_VOL_CHSmallPointed001 175 42 0
+ROK_VOL_CHSmallPointed001 615 30 60
+ROK_VOL_CHSmallPointed001 735 24 180
+ROK_VOL_CHSmallPointed002 585 30 0
+ROK_VOL_CHSmallPointed003 462 36 0
+ROK_VOL_CHSmallPointed002 690 26 0
+CLD_DUC_Chain001 200 80 30 row=-60 free=1
+CLD_DUC_Chain001 640 70 110 row=-60 free=1
+TRE_DED_ColdHarbor002 220 72 0 foot=330
+TRE_DED_ColdHarbor001 700 46 180 foot=300
+TRE_DED_ColdHarbor005 790 40 0 foot=320
+TRE_DED_ColdHarbor004 510 100 0 foot=290
+TRE_DED_ColdH_FrostSapling001 430 24 60
+ROK_VOL_ColdHarbor_Grp001 700 15 0
+VEG_BSH_ColdH_FrostBush002 680 5.0 0 up=-.35
+VEG_BSH_ColdH_FrostBush001 740 5.6 40 up=-.3
+VEG_BSH_ColdH_FrostBush002 560 6.4 90 up=-.4
+VEG_BSH_ColdHarborBush005 600 4.6 0 up=-.35
+VEG_BSH_ColdHarborBush004 510 5.2 60 up=-.45
+VEG_BSH_ColdHBush002 40 4.6 0 up=-.9
+VEG_BSH_ColdHarborClutter001 180 6.5 0 up=-.6''')+some(['VEG_FUG_CHLightstalk005','VEG_FUG_CHLightstalk004'],14,(660,790),(10,18),6)+some(['VEG_FUG_CHLightstalk005'],6,(230,520),(18,26),7),
+    lights=[(444,60,6.5,(.5,.65,1),9,45),(730,13,2.0,(.5,.7,1),1.5,7)],grass=[(30,0,(0,400),(7,14),.9),(30,0,(380,790),(5.5,12),.9),(30,0,(200,790),(12,28),.5)])
+SETS['goldroad']=dict(pic=(1.2574,0,50),sky=740,high=9.0,fog=(18,330),hides=.75,air=((.95,.78,.42),(.5,.47,.4),(.4,.33,.12),(.6,.46,.15)),near=(5.5,10),sun=[200,50],
+    land=lambda x,b:.1*noise(x,b,3,5)*ease(2,5,np.abs(x-.4))+.9*ease(3.2,8,x)*ease(-1,5,b),
+    ground_at=[(1480,285,13),(1300,262,17),(1150,330,16),(1000,400,15),(820,425,18),(500,455,12),(250,440,14),(60,420,15),(700,352,60),(950,330,55),(480,330,70),(300,372,38),(1100,250,80),(780,262,120),(1000,230,130),(560,240,160),(200,300,150)],
+    ground=[1311,1286,1283,1283],paint=lambda x,b:(lambda p,s:np.stack([(1-p)*(1-s)*.5,(1-p)*(1-s)*.5+(1-p)*s*.4,(1-p)*s*.6,p],-1))((1-ease(1.5,3.4,np.abs(x-.3)+1.3*noise(x,b,1.6)))*(1-ease(5,8,b)),ease(.35,.65,noise(x,b,3,5))),
+    things=q('''CHL_WAF_SKGCastleTowerRound001 428 330 0 row=2 free=1
+CHL_WAF_SKGCastleTowerRound001 505 345 40 row=38 free=1
+CHL_WAF_SKGCastleTowerRound002 600 350 0 row=22 free=1
+CHL_WAF_SKGCastleTowerRound001 672 360 0 row=64 free=1
+CHL_WAF_SKGCastleWall004 420 300 20 row=142 free=1
+CHL_WAF_SKGCastleWall004 590 305 20 row=132 free=1
+CHL_WAF_SKGCastleWall002 510 300 20 row=128 free=1
+CHL_STR_VinyardTower001 180 130 12 row=25 free=1
+CHL_STR_VinyardBuilding002 90 160 -20 row=172
+CHL_STR_VinyardBuilding001 250 185 30 row=170
+CHL_STR_VinyardEntrance003 230 205:352 8
+CHL_STR_VinyardEntrance001 80 228:334 0
+CHL_WAF_GrapeVines002 160 50 12 row=326
+CHL_WAF_GrapeVines002 250 42 -14 row=346
+CHL_WAF_GrapeVines001 385 36 8 row=378
+CHL_WAF_GrapeVines002 440 85 0 row=290
+CHL_WAF_GrapeVines002 540 88 0 row=290
+AYL_RUN_Arch001 1027 190 20 row=88 free=1
+AYL_RUN_Arch002 1105 235 0 row=140 free=1
+IAD_RUN_Arch001 1155 240 0 row=145 free=1
+ROK_GRY_Auridon001 1300 55 30 row=36
+ROK_GRY_Auridon002 1480 48 80 row=90
+TRE_CHL_Aspen002 1300 19 0
+TRE_CHL_MapleFall003 1462 14 70 up=-.3
+TRE_CHL_MapleFall002 1160 62 30
+TRE_CHL_BeechRed001 815 100:255 40
+TRE_CHL_BeechRed003 910 70:250 0
+TRE_CHL_BeechYellow003 950 72:245 30
+TRE_CHL_MapleFallYellow003 870 30:230 90
+TRE_CHL_BeechRed002 755 110:262 120
+TRE_CHL_MapleFall004 1005 -10:190 0
+TRE_CHL_MapleFall004 1090 70:225 0
+TRE_CHL_MapleFallYellow004 1060 80:230 60
+TRE_CHL_BeechRed004 1000 165:255 0
+TRE_CHL_MapleFallYellow003 290 90:215 0
+TRE_CHL_MapleFallYellow003 385 50:200 90
+TRE_CHL_MapleFall004 310 -20:150 0
+TRE_CHL_MapleFall003 240 0:140 40
+TRE_CHL_MapleFall003 60 -15:120 0
+TRE_CHL_BeechRed001 400 5:140 0
+TRE_CHL_MapleFallYellow001 780 248:342 0
+TRE_CHL_MapleFall001 822 262:342 0
+TRE_CHL_MapleFallYellow002 1012 185:330 0
+TRE_CHL_MapleFallYellow002 322 218:318 0
+TRE_CHL_MapleFall001 350 270:322 50
+TRE_CHL_MapleBushesFall002 455 36 0
+TRE_CHL_MapleBushesFall001 590 42 40
+TRE_CHL_MapleBushesFall001 800 20 0
+TRE_CHL_MapleBushesFall003 1260 12.5 0
+TRE_CHL_MapleBushesFall001 1180 14 60
+TRE_CHL_OakBushFall001 1335 14 30 up=-1.8
+TRE_CHL_OakBushFall003 1470 9 100 up=-.4
+TRE_CHL_MapleBushesFall001 1560 8.5 30 up=-.9
+TRE_CHL_OakBushFall002 1500 4.4 200 up=-1.35
+TRE_CHL_OakBushFall002 1370 3.9 100 up=-1.6
+TRE_CHL_OakBushFall002 60 6.2 0 up=-.35
+TRE_CHL_MapleBushesFall001 -190 7 0 up=-1.3
+ROK_GRY_Auridon005 300 14 20 up=-.4
+ROK_GRY_Auridon004 380 60 0
+VEG_CHL_LeafPile001 250 6 0 up=-.9
+VEG_CHL_LeafPile002 1180 6 0 up=-1.5''')+some(['TRE_CHL_MapleFall004','TRE_CHL_MapleFallYellow004','TRE_CHL_MapleFall003','TRE_CHL_BeechRed001','TRE_CHL_MapleFallYellow003'],15,(760,1560),(130,270),8)+some(['TRE_CHL_MapleFall003','TRE_CHL_BeechRed001'],6,(-60,420),(190,290),4)+some(['TRE_CHL_MapleBushesFall002','TRE_CHL_MapleBushesFall001'],14,(300,1180),(34,90),9),
+    grass=[(22,8,(180,400),(8,13),.9),(22,4,(760,1260),(4.6,8.5),.75),(18,8,(560,1180),(9,14),.8),(22,0,(130,300),(3.4,5),.8),(12,10,(80,560),(12,26),.4),(6,20,(300,1000),(18,40),.4)])
 def build(out,S,src):
     """Put one place together. src knows models, ground, sky and pictures: from the depot here."""
-    os.makedirs(out+'/tex',exist_ok=True);base=SEA+S['high'];land,paint=S['land'],S['paint']
-    g=np.arange(N*64+1)*100/64-MID;x,b=np.meshgrid(g,-g);H=(land(x,b)+base).astype('<f4');H.tofile(out+'/heights.f32')
+    os.makedirs(out+'/tex',exist_ok=True);base=SEA+S['high'];fore,paint=S['land'],S['paint']
+    a,sx,sy=S.get('pic',(1,0,0));R_=lambda D:tuple((v+sy)*a for v in D) if isinstance(D,tuple) else D
+    things=[(n,(px+sx)*a,R_(D),turn,dict(k,**{r:(k[r]+sy)*a for r in('row','foot') if r in k})) for n,px,D,turn,k in S['things']]
+    names=sorted({v[0] for v in things});models,blob,fine,box,tex=src.models(names);T=[];A=[]
+    for n,px,D,turn,k in things:
+        i=names.index(n);lo,hi=float(box[i][0][1]),float(box[i][1][1]);y=None
+        if isinstance(D,tuple):
+            up,foot=D;D=20.0
+            for _ in range(30):D*=(hi-lo)/max(Y(up,D)-Y(foot,D),1e-6)
+            y=Y(foot,D)-lo
+        x,b=X(px,D),D-BACK
+        if 'top' in k:y=k['top']-hi
+        if 'row' in k:y=Y(k['row'],D)-hi
+        if 'foot' in k:y=Y(k['foot'],D)-max(lo,-.4)
+        T.append([i,x,b,y,k,turn,lo])
+        for s in range(1,int(k.get('stack',0))+1):T.append([i,x+(s%2)*.15*hi,b,y-s*.72*(hi-lo),k,turn+s*70,lo])      # a higher wall of rock: the same once more below
+    A=[(X((px+sx)*a,D),D,row[0] if isinstance(row,tuple) else Y((row+sy)*a,D)) for px,row,D in S.get('ground_at',[])]
+    A=np.array(A) if A else np.zeros((0,3))
+    def land(x,b):
+        """Near the figure what the place says; farther off a soft cloth over the feet of all that stands there."""
+        x,b=np.asarray(x,float),np.asarray(b,float);f=fore(x,b)
+        if not len(A):return f
+        D=np.maximum(np.hypot(b+BACK,0),1.0);u,v=(x-SIDE)/np.maximum(D,4)*4,np.log(D)*2.2;au,av=(A[:,0]-SIDE)/np.maximum(A[:,1],4)*4,np.log(A[:,1])*2.2
+        s=np.zeros(x.shape);h=np.zeros(x.shape)
+        for p,q_,z in zip(au,av,A[:,2]):w=1/((u-p)**2+(v-q_)**2+.06)**2;s+=w;h+=w*z
+        n=S.get('near',(7,12));e=ease(n[0],n[1],b);return f*(1-e)+e*(h/s+S.get('rough',.02)*D**.8*(noise(x,b,8,11)-.5))
+    gx=np.arange(N*64+1)*100/64;x,b=np.meshgrid(gx-PX,PZ-gx);H=(land(x,b)+base).astype('<f4');H.tofile(out+'/heights.f32')
     dz,dx=np.gradient(H,100/64);V=np.stack([-dx,np.ones_like(H),-dz],-1);(V/np.linalg.norm(V,axis=-1,keepdims=True)).astype('<f4').tofile(out+'/slope.f32')
-    c=(np.arange(N*128)+.5)*100/128-MID;x,b=np.meshgrid(c,-c);P=np.clip(paint(x,b),0,1);P=P/np.maximum(P.sum(-1,keepdims=True),1e-6);t=np.argsort(-P,-1,kind='stable')[...,:4]
+    c=(np.arange(N*128)+.5)*100/128;x,b=np.meshgrid(c-PX,PZ-c);P=np.clip(paint(x,b),0,1);P=P/np.maximum(P.sum(-1,keepdims=True),1e-6);t=np.argsort(-P,-1,kind='stable')[...,:4]
     t.astype('u1').tofile(out+'/splat_id.rgba8');(np.take_along_axis(P,t,-1)*255).round().astype('u1').tofile(out+'/splat_w.rgba8');np.full((N*128,N*128,3),255,'u1').tofile(out+'/tint.rgb8');open(out+'/holes.json','w').write('[]')
-    names=sorted({v[0] for v in S['things']});models,blob,fine,box,tex=src.models(names);O=[];here=lambda x,b:float(land(np.array([float(x)]),np.array([float(b)]))[0])
-    for n,px,D,turn,k in S['things']:
-        x,b=X(px,D),D-4.6;i=names.index(n);y=k['top']-box[i][1][1] if 'top' in k else here(x,b)+k.get('up',0);O.append([i,MID+x,base+y,MID-b,math.radians(k.get('tilt',0)),math.radians(turn),0])
+    O=[];here=lambda x,b:float(H[int(np.clip((PZ-b)*.64+.5,0,N*64)),int(np.clip((x+PX)*.64+.5,0,N*64))])-base
+    for i,x,b,y,k,turn,lo in T:
+        if y is None:y=here(x,b)+k.get('up',0)
+        elif not k.get('free') and y+max(lo,-.4)>here(x,b)-.1:y=here(x,b)-max(lo,-.4)-.1
+        O.append([i,PX+x,base+y,PZ-b,math.radians(k.get('tilt',0)),math.radians(turn),0])
     np.array(O,'<f4').tofile(out+'/objects.f32');open(out+'/models.bin','wb').write(blob);open(out+'/fine.bin','wb').write(fine)
     R=np.random.RandomState(1);G={}
     for plant,size,px,D,share in S.get('grass',[]):
         for j in range(N*64):
             for i in range(N*64):
-                x,b=(i+.5)*100/64-MID,MID-(j+.5)*100/64;d=b+4.6
-                if D[0]<=d<=D[1] and X(px[0],d)<=x<=X(px[1],d) and R.rand()<share and here(x,b)>-S['high']-.3:G[i,j]=(i,j,plant,int(np.clip(size*R.uniform(.5,1.4),0,255)))
+                x,b=(i+.5)*100/64-PX,PZ-(j+.5)*100/64;d=b+BACK
+                if D[0]<=d<=D[1] and X((px[0]+sx)*a,d)<=x<=X((px[1]+sx)*a,d) and here(x,b)>-S['high']-.1:
+                    for k in range(3):
+                        if R.rand()<share:G[i,j,plant,k]=(i,j,plant,int(np.clip(size*R.uniform(.5,1.4)+k,0,255)))
     np.array([v for v in G.values()],np.dtype([('x','<u2'),('z','<u2'),('n','u1'),('s','u1')])).tofile(out+'/grass.bin')
-    L=[dict(pos=[round(MID+X(px,D),2),round(base+y,2),round(MID-D+4.6,2)],turn=[0,0,0],colour=list(col),power=p,reach=r,fade=1.0,stretch=[1,1,1],hours=[1,1,1],flicker=0,angle=0,spot=False) for px,D,y,col,p,r in S.get('lights',[])]
+    L=[dict(pos=[round(PX+X(px,D),2),round(base+y,2),round(PZ-D+BACK,2)],turn=[0,0,0],colour=list(col),power=p,reach=r,fade=1.0,stretch=[1,1,1],hours=[1,1,1],flicker=0,angle=0,spot=False) for px,D,y,col,p,r in S.get('lights',[])]
     json.dump(dict(lights=L,flicker={}),open(out+'/lights.json','w'));gr,un=src.ground(S['ground']);s=json.loads(json.dumps(src.sky(S['sky'])))
     if 'fog' in S:
         for w in('day','dusk','night'):s[w]['fog_near'],s[w]['fog_far']=S['fog']
     if 'air' in S:   # the colours of the air, for want of the sky these places really had: horizon, zenith, haze (linear light), after the pictures
-        d=s['day'];h,z,f=([float(v) for v in c] for c in S['air']);d.update(horizon=h,zenith=z,sunside=[min(1,v*1.15) for v in h],fog=f,fog_sun=[min(1,v*1.2) for v in f])
+        d=s['day'];h,z,f=([float(v) for v in c] for c in S['air'][:3]);d.update(horizon=h,zenith=z,sunside=[min(1,v*1.15) for v in h],fog=f,fog_sun=[float(v) for v in S['air'][3]] if len(S['air'])>3 else [min(1,v*1.2) for v in f])
+    if 'hides' in S:
+        for w in('day','dusk','night'):s[w]['fog_power']=S['hides']
     if 'dim' in S:d=s['day'];d['sun_power']*=S['dim'];d['ambient']*=S['dim'];d['body_power']*=S['dim']
     open(out+'/around.rgbah','wb').write(src.cube(s['cube']));tex|=set(gr)|{u[0] for u in un}|{s['stars']}|{c['tex'] for c in s['clouds']};fmt={t:f for t in sorted(tex) if t and (f:=src.picture(t,f'{out}/tex/{t}.dds'))}
-    json.dump(dict(under=un,sky=s,world=0,name=os.path.basename(out),zone=0,places=[],width=N*100,height=N*100,nx=N,nz=N,materials=S['ground'],ground=gr,models=models,textures=fmt,objects=len(O),all_wet=True,stand=[MID,MID,0]),open(out+'/world.json','w'))
+    json.dump(dict(under=un,sky=s,world=0,name=os.path.basename(out),zone=0,places=[],width=N*100,height=N*100,nx=N,nz=N,materials=S['ground'],ground=gr,models=models,textures=fmt,objects=len(O),all_wet=True,stand=[PX,PZ,0],sun=S.get('sun',[207,57]),hour=S.get('hour',12)),open(out+'/world.json','w'))
     print(os.path.basename(out),len(O),'things',len(names),'models',len(G),'plants',len(fmt),'pictures')
 class Depot:
     """Everything straight from the installation."""
@@ -445,7 +578,7 @@ class Depot:
     def picture(s,t,f):
         import struct;x=s.W.row(t);d=s.W.decode(x) if x is not None else b'';j=d.find(b'DDS ',0,64)
         if j<0:return None
-        open(f,'wb').write(d[j:]);h,w=struct.unpack_from('<II',d,j+12);return [w,h,struct.unpack_from('<I',d,j+28)[0],d[j+84:j+88].decode('latin1')]
+        open(f,'wb').write(holes(d[j:]));h,w=struct.unpack_from('<II',d,j+12);return [w,h,struct.unpack_from('<I',d,j+28)[0],d[j+84:j+88].decode('latin1')]
 if __name__=='__main__':
     D=Depot(sys.argv[2])
     for n in sys.argv[3:] or SETS:build(f'{sys.argv[1]}/stage_{n}',SETS[n],D)

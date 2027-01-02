@@ -23,6 +23,6 @@ void sky() {
 		vec4 h = texture(high, top * 0.35 + TIME * vec2(0.0025, -0.002)); h.a *= smoothstep(0.02, 0.3, d.y); c = over(c, h, high_c);
 		vec2 a = band(d, TIME * 0.0004), b = band(d, -TIME * 0.0004); vec4 f = textureLod(far1, a, 0.0); f.a *= inside(a.y); c = over(c, f, far1_c); f = textureLod(far2, b, 0.0); f.a *= inside(b.y); c = over(c, f, far2_c);
 	}
-	float h = clamp((d.y - eso_fog_range.w) / (eso_fog_range.z - eso_fog_range.w), 0.0, 1.0);
-	COLOR = mix(c, mix(eso_fog.rgb, eso_fog_sun.rgb, pow(0.5 * dot(d, eso_sun_dir) + 0.5, 3.0)), 1.0 - h * h * (3.0 - 2.0 * h));
+	float h = smoothstep(0.0, 1.0, clamp((eso_fog_range.z - d.y) / (eso_fog_range.z - eso_fog_range.w), 0.0, 1.0));
+	COLOR = c * (1.0 - clamp(h * eso_fog.a, 0.0, 1.0)) + mix(eso_fog.rgb, eso_fog_sun.rgb, pow(0.5 * dot(d, eso_sun_dir) + 0.5, 3.0)) * h;
 }

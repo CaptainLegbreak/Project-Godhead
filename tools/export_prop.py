@@ -29,7 +29,7 @@ def main(out,items):
             for G in tp['Groups']:
                 mb=me.get('MaterialBindings') or [];g=int(G['MaterialIndex'][0]);t=of(mb[g].get('Material')) if g<len(mb) else 0;t=t or tex;used.add(t);a=int(G['TriFirst'][0])*3;parts=I[a:a+int(G['TriCount'][0])*3]
                 if len(parts):add(me,P,smooth_normals(P,I),UV,bi,bw,parts,t,blob,S)
-        for t in used:x=decode(row(t));open(f'{out}/tex/{t}.dds','wb').write(x[x.find(b'DDS ',0,64):])
+        for t in used:x=decode(row(t));open(f'{out}/tex/{t}.dds','wb').write(holes(x[x.find(b'DDS ',0,64):]))
         C=[]
         for c in clips(R,B):
             o=len(blob);blob+=np.concatenate([c['P'],c['Q']],2).astype('<f4').tobytes();C.append(dict(name=c['name'],off=o,n=c['n'],dur=c['dur'],travel=0,loop=False))

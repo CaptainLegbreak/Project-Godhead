@@ -22,7 +22,7 @@ def main(out,items):
             o=len(blob);nn=smooth_normals(P,I);blob+=P.tobytes()+nn.tobytes()+UV.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+I.tobytes();S.append(dict(mesh=me['Name'],off=o,nv=len(P),ni=len(I),lo=P.min(0).tolist(),hi=P.max(0).tolist(),missing=miss))
         tex=0
         if skin in T5:
-            tex=u(T5[skin],25);d=decode(row(tex));j=d.find(b'DDS ',0,64);open(f'{out}/tex/{tex}.dds','wb').write(d[j:])
+            tex=u(T5[skin],25);d=decode(row(tex));j=d.find(b'DDS ',0,64);open(f'{out}/tex/{tex}.dds','wb').write(holes(d[j:]))
         bb={b['BoneName'] for me in R['Meshes'] for b in me['BoneBindings']};best={}
         for i,nm,du,tr in anims:
             if nm not in WANT:continue

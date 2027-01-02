@@ -1,7 +1,7 @@
 """Convert one world from your own ESO depot into files the Amaranth client loads.  usage: export_world.py WORLD OUTDIR
 With --again as a third word it only reads the placing of things, the lights and the sky anew, for a world converted before (seconds instead of minutes)."""
 import sys,os,json,collections,zlib
-sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));from cutouts import holes
 from depot import *;from gr2 import GR2
 k,r=index();fam,g,l,a,b=grid(k)
 F0=np.where(fam==0)[0];K0=k[F0].astype(np.int64);_o=np.argsort(K0);F0=F0[_o];K0=K0[_o]
@@ -48,7 +48,7 @@ def shade(v,u,fall):
     if 'DiffuseColor0' in q:C=np.ascontiguousarray(v['DiffuseColor0'][u]).view('u1').reshape(k,4)
     if 'TextureCoord1' in q:U2=np.nan_to_num(np.ascontiguousarray(v['TextureCoord1'][u]).view('<i2').reshape(k,-1)[:,:2].astype('<f4')/1024)
     return N.astype('<f4').tobytes()+T.astype('<f4').tobytes()+U2.tobytes()+C.tobytes()
-INSIDE={142:502,139:354,138:740}    # OUR choice, for want of ESO's: 142 lies wholly underground, and nothing found so far names the mood of a cave; Bleakrock's own weather is
+INSIDE={142:502,139:354,138:185}    # OUR choice, for want of ESO's: 142 lies wholly underground, and nothing found so far names the mood of a cave; 138, the field behind character selection: the one sky that looks like players' pictures of it, with the newest clouds of all; Bleakrock's own weather is
 # only a stand-in without a sun, the kind that crypts have (Auridon and Grahtwood have one too), and where its real one hangs has not been found
 def skies(q):
     """The sky of a world. Its zone has a sheet (table 46, under the zone's own number) that names its weather (148): four kinds, each with a sky (135),
@@ -88,7 +88,7 @@ def lights(q,out,L):
     W=table(111);json.dump(dict(lights=L,flicker={i:[round(float(v),3) for v in struct.unpack_from('<4f',W[i],25)] for i in {l['flicker'] for l in L} if i in W}),open(out+'/lights.json','w'),separators=(',',':'))
     for m in {l['mask'] for l in L if 'mask' in l}:     # what the window lets through
         x=row(m);f=f'{out}/tex/{m}.dds';d=decode(x) if x is not None else b'';j=d.find(b'DDS ',0,64)
-        if j>=0 and not os.path.exists(f):open(f,'wb').write(d[j:])
+        if j>=0 and not os.path.exists(f):open(f,'wb').write(holes(d[j:]))
 def again(q,out):
     I=json.load(open(out+'/world.json'));O,L=placed(q);ids=np.array([m['id'] for m in I['models']]);known=np.isin(O[:,0].astype(int),ids)
     print('things',len(O),'before',I['objects'],'of models not converted yet',int((~known).sum()),'lights',len(L));O=O[known];o=np.argsort(ids)
@@ -98,7 +98,7 @@ def again(q,out):
         if x is not None:open(out+'/around.rgbah','wb').write(decode(x)[128:])
         for t in {s['stars']}|{c['tex'] for c in s['clouds']}:
             x=row(t) if t else None;d=decode(x) if x is not None else b'';j=d.find(b'DDS ',0,64)
-            if j>=0:open(f'{out}/tex/{t}.dds','wb').write(d[j:])
+            if j>=0:open(f'{out}/tex/{t}.dds','wb').write(holes(d[j:]))
     json.dump(I,open(out+'/world.json','w'))
 def lighting(q):
     """Sun, sky and fog for day, dusk and night, and the picture of the surroundings."""
@@ -184,7 +184,7 @@ def main(q,out):
         if x is None:continue
         d=decode(x);j=d.find(b'DDS ',0,64)
         if j<0:continue
-        open(f'{out}/tex/{t}.dds','wb').write(d[j:]);h,w=struct.unpack_from('<II',d,j+12);fmt[t]=[w,h,struct.unpack_from('<I',d,j+28)[0],d[j+84:j+88].decode('latin1')]
+        open(f'{out}/tex/{t}.dds','wb').write(holes(d[j:]));h,w=struct.unpack_from('<II',d,j+12);fmt[t]=[w,h,struct.unpack_from('<I',d,j+28)[0],d[j+84:j+88].decode('latin1')]
     nm,zone,P=places(q);print('zone',zone,nm,'named places',len(P))
     old=json.load(open(out+'/world.json')) if os.path.exists(out+'/world.json') else {}
     json.dump(dict({k_:v_ for k_,v_ in old.items() if k_=='sea_level'},under=under,sky=sky,world=q,name=nm,zone=zone,places=P,width=wm,height=hm,nx=nx,nz=nz,materials=mats,ground=ground,models=models,textures=fmt,objects=len(Q)),open(out+'/world.json','w'))

@@ -24,7 +24,7 @@ func _fill(k: Vector2i) -> void:
 	var d: PackedByteArray = patches[k]; var n := d.size() / 6; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = quad; mm.instance_count = n
 	var from := Vector3(k.x * PATCH, 0, k.y * PATCH); var box := AABB()
 	for i in n:
-		var o := i * 6; var cx := d.decode_u16(o); var cz := d.decode_u16(o + 2); var h := hash(cx * 73856093 ^ cz * 19349663)
+		var o := i * 6; var cx := d.decode_u16(o); var cz := d.decode_u16(o + 2); var h := hash(cx * 73856093 ^ cz * 19349663 ^ (d[o + 4] * 257 + d[o + 5]) * 83492791)
 		var x := (cx + 0.15 + 0.7 * ((h & 255) / 255.0)) * STEP; var z := (cz + 0.15 + 0.7 * ((h >> 8 & 255) / 255.0)) * STEP; var y := world.height_at(x, z)
 		var up := Vector3(world.height_at(x - 0.5, z) - world.height_at(x + 0.5, z), 1.0, world.height_at(x, z - 0.5) - world.height_at(x, z + 0.5)).normalized(); var at := Vector3(x, y, z) - from
 		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, at)); mm.set_instance_color(i, Color(up.x * 0.5 + 0.5, 1, up.z * 0.5 + 0.5)); mm.set_instance_custom_data(i, Color((h >> 16 & 255) / 255.0, 1.0 + 2.0 * d[o + 5] / 255.0, d[o + 4], 0))

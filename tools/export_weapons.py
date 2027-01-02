@@ -27,7 +27,7 @@ def main(out,ids):
             tex=next((int(m['Map']['Texture']['ExtendedData']['FileIndex']) for M in R['Materials'] for m in M.get('Maps') or [] if m['Usage']=='diffuse' and (m['Map'].get('Texture') or {}).get('ExtendedData')),0)  # mugs and tools keep their own
             if e[6] in T80:
                 tex=struct.unpack_from('>I',T80[e[6]],25)[0]
-            if tex:d=decode(row(tex));open(f'{out}/tex/{tex}.dds','wb').write(d[d.find(b'DDS ',0,64):])
+            if tex:d=decode(row(tex));open(f'{out}/tex/{tex}.dds','wb').write(holes(d[d.find(b'DDS ',0,64):]))
             k=f'{g}_{SLOT[e[0]]}';open(f'{out}/{k}.bin','wb').write(blob);P.append(dict(file=k,slot=SLOT[e[0]],tex=tex,surfaces=S))
         L[str(g)]=P;print(g,[(p['slot'],p['tex'],sum(s[2]//3 for s in p['surfaces'])) for p in P])
     json.dump(L,open(f,'w'))

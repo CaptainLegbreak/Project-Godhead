@@ -6,7 +6,8 @@ const NAMES := {"eso_sun_dir": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3(0.
 const DAY := 20955.0  ## seconds in one of the game's days
 static var ready_ := false
 static var plain_cube: Cubemap
-var sun := DirectionalLight3D.new(); var env := Environment.new(); var mat := ShaderMaterial.new(); var data: Dictionary; var under := false; var toward := Vector3.UP; var hour := 12.0; var hours := Vector3(1, 0, 0); var fixed := false; var _next := 0.0
+var sun := DirectionalLight3D.new(); var env := Environment.new(); var mat := ShaderMaterial.new(); var data: Dictionary; var under := false; var toward := Vector3.UP; var hour := 12.0; var hours := Vector3(1, 0, 0); var fixed := false; var still := []  ## a place for show may say where its sun stands: degrees from north, degrees up
+var _next := 0.0
 
 ## The shaders look these up by name, so they must exist before any of them loads.
 static func globals() -> void:
@@ -20,7 +21,7 @@ static func globals() -> void:
 
 func setup(dir: String, info: Dictionary, at := "") -> void:
 	globals(); RenderingServer.global_shader_parameter_set("eso_stage", 0.0)
-	data = info.sky if info.get("sky") else {"day": PLAIN, "dusk": PLAIN, "night": PLAIN, "clouds": []}; if at != "": fixed = true; hour = float(at)
+	data = info.sky if info.get("sky") else {"day": PLAIN, "dusk": PLAIN, "night": PLAIN, "clouds": []}; if at != "": fixed = true; hour = float(info.get("hour", at)); still = info.get("sun", [])
 	var raw := FileAccess.get_file_as_bytes(dir + "/around.rgbah") if data.has("cube") else PackedByteArray(); var cube := plain_cube
 	if raw.size() == 1048560:
 		var f: Array[Image] = []
@@ -32,7 +33,8 @@ func setup(dir: String, info: Dictionary, at := "") -> void:
 	for i in mini(3, pics.size()): _pic(["high", "far1", "far2"][i], dir, pics[i])
 	var sky := Sky.new(); sky.sky_material = mat; sky.radiance_size = Sky.RADIANCE_SIZE_32; sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL; env.sky = sky; env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_sky_affect = 0.0
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC; env.tonemap_white = 11.2; env.tonemap_exposure = 1.35; env.ssao_enabled = true; env.ssao_radius = 1.0; env.ssao_intensity = 1.5; env.glow_enabled = true; env.glow_intensity = 0.35; env.glow_hdr_threshold = 1.4
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; env.tonemap_exposure = 1.0;  # ESO shows its colours as they are
+	env.ssao_enabled = true; env.ssao_radius = 1.0; env.ssao_intensity = 1.5; env.glow_enabled = true; env.glow_intensity = 0.35; env.glow_hdr_threshold = 1.4
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we); apply()
 
 func _pic(n: String, dir: String, id: int) -> void:
@@ -54,7 +56,9 @@ func apply() -> void:
 		if data.day[k] is Array: v[k] = _c(data.day[k]).lerp(_c(data.dusk[k]), dusk).lerp(_c(data.night[k]), night) if night == 0.0 else _c(data.dusk[k]).lerp(_c(data.night[k]), night)
 		else: v[k] = lerpf(lerpf(data.day[k], data.dusk[k], dusk), data.night[k], night) if night == 0.0 else lerpf(data.dusk[k], data.night[k], night)
 	# the sun by day, the moon's light by night, both coming over from east to west
-	var a := (hour - 6.5) / 11.0 * PI if night < 0.5 else fposmod(hour - 19.0, 24.0) / 10.0 * PI; a = clampf(a, 0.16, PI - 0.16); var to := Vector3(cos(a), sin(a) * 0.8, 0.55).normalized(); toward = to
+	var a := (hour - 6.5) / 11.0 * PI if night < 0.5 else fposmod(hour - 19.0, 24.0) / 10.0 * PI; a = clampf(a, 0.16, PI - 0.16); var to := Vector3(cos(a), sin(a) * 0.8, 0.55).normalized()
+	if still: to = Vector3(sin(deg_to_rad(still[0])) * cos(deg_to_rad(still[1])), sin(deg_to_rad(still[1])), -cos(deg_to_rad(still[0])) * cos(deg_to_rad(still[1])))
+	toward = to
 	sun.look_at_from_position(Vector3.ZERO, -to, Vector3.UP); sun.light_color = v.sun.linear_to_srgb(); sun.light_energy = v.sun_power; sun.visible = v.sun_power > 0.01 and not under
 	var amb: float = v.ambient * (4.0 if data.get("inside") else 1.0)  # lamps and glowing plants underground are not lights yet, so the general light stands in for them
 	if under:  # the same by day and night

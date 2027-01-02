@@ -12,11 +12,12 @@ global uniform float eso_stage;    // 1 on the title and character screens: no f
 varying vec3 v_spec;
 varying float v_gloss;
 
+// The haze adds its light and, for its part, hides what is behind it: eso_fog.a says how much of it hides. The engine only knows mix(c, f, a), so f is made to fit.
 vec4 fog_at(vec3 dir, float dist) {
-	float a = pow(clamp((dist - eso_fog_range.x) / max(eso_fog_range.y - eso_fog_range.x, 0.01), 0.0, 1.0), max(eso_fog.a, 0.01));
-	float h = clamp((dir.y - eso_fog_range.w) / (eso_fog_range.z - eso_fog_range.w), 0.0, 1.0);
-	a *= 1.0 - h * h * (3.0 - 2.0 * h);
-	return vec4(mix(eso_fog.rgb, eso_fog_sun.rgb, pow(0.5 * dot(dir, eso_sun_dir) + 0.5, 3.0)), a * (1.0 - eso_stage));
+	float a = clamp((dist - eso_fog_range.x) / max(eso_fog_range.y - eso_fog_range.x, 0.01), 0.0, 1.0) * (1.0 - eso_stage);
+	a *= smoothstep(0.0, 1.0, clamp((eso_fog_range.z - dir.y) / (eso_fog_range.z - eso_fog_range.w), 0.0, 1.0));
+	float hides = clamp(a * eso_fog.a, 0.0, 1.0);
+	return vec4(mix(eso_fog.rgb, eso_fog_sun.rgb, pow(0.5 * dot(dir, eso_sun_dir) + 0.5, 3.0)) * a / max(hides, 0.0001), hides);
 }
 vec3 tint(float y) { return mix(eso_ground, eso_sky, 0.5 * y + 0.5); }
 vec3 around(vec3 n) { return textureLod(eso_around, n, 4.0).rgb * tint(n.y); }
