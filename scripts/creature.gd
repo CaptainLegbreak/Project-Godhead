@@ -283,9 +283,9 @@ func _physics_process(dt: float) -> void:
 	if acting > 0:
 		acting -= dt
 		if acting <= 0: acting = -1
-	if state in ["walk", "chase", "return"] and info.has("texpng"): Sound.feet(self, skel, "walk" if state == "walk" else "run", world, -4.0)
+	if state in ["walk", "chase", "return"] and info.has("texpng"): Sound.feet(self, skel, "walk" if state == "walk" else "run", world)
 	if state in ["idle", "walk"]:
-		growl -= dt; if growl <= 0: growl = randf_range(15, 60); if not info.has("texpng"): Sound.voice(self, "idle", -4.0)
+		growl -= dt; if growl <= 0: growl = randf_range(15, 60); if not info.has("texpng"): Sound.voice(self, "idle")
 	if net:
 		_follow(dt); talk -= dt
 		if state == "idle" and info.has("texpng") and not hostile: _fidget(dt)

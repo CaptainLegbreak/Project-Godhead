@@ -232,7 +232,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		elif page == "select": _enter()
 	elif page == "select" and e.pressed and people and e.keycode in [KEY_UP, KEY_DOWN]: choose(clampi(pick + (1 if e.keycode == KEY_DOWN else -1), 0, people.size() - 1))
 func _process(dt: float) -> void:
-	if is_instance_valid(Sound.here): Sound.here.tune("title", Sound._notes().get("title", []), dt)
+	if is_instance_valid(Sound.here): Sound.here.title(dt)
 	turn += spin * dt; zoom = lerpf(zoom, near, minf(1, dt * 7)); if body: body.rotation.y = (deg_to_rad(FACING) if room else 0.0) + turn
 	if mount: mount.visible = page == "select" and body != null and body.visible
 	if fresh: fresh = false; _draft()

@@ -52,7 +52,7 @@ func _process(dt: float) -> void:
 		winding = flags & 32 != 0
 		if winding: arms.wind_up()
 		elif busy <= 0: arms.over.stop()
-	if skills: Sound.feet(self, skel, "" if sp < 0.8 or pose else "creep" if flags & 2 else "sprint" if flags & 16 else "run" if sp > 2.5 else "walk", skills.g.world, -3.0)
+	if skills: Sound.feet(self, skel, "" if sp < 0.8 or pose else "creep" if flags & 2 else "sprint" if flags & 16 else "run" if sp > 2.5 else "walk", skills.g.world)
 	var a: String = "Death" if flags & 1 else "FishIdle" if fishing and sp <= 0.6 and anim.has_animation("FishIdle") else "RollF" if flags & 64 else ("Sneak" if sp > 0.6 else "SneakIdle") if flags & 2 else ("Swim" if sp > 0.6 else "SwimIdle") if pose == 4 else ["JumpUp", "InAir", "Falling"][pose - 1] if pose else "Block" if flags & 4 and sp <= 0.6 else "Sprint" if flags & 16 and sp > 2.5 else "Run" if sp > 2.5 else ("Walk" if sp > 0.6 else "Idle")
 	if busy > 0 and not a in ["Death", "RollF"]: return
 	var b: String = step[0] if step[0] and a == steps else a

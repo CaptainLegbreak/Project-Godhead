@@ -366,7 +366,7 @@ func _on_state(me: Dictionary, list: Array) -> void:
 		var by: Array = Creature.last_blow; var kind: String = by[0] if Time.get_ticks_msec() - by[1] < 1200 else ""
 		if kind and by[2] and not player.block: for k in ["last", "hit", "stay"]: Fx.here.let_out(by[2].get(k, []), player, 0.5, Vector3.ZERO)
 		if kind: Sound.at(player, ("guard_shield" if player.arms and player.arms.style == "S" else "guard_" + (player.arms.kind if player.arms else "none")) if player.block else "hit_" + kind)
-		if me.hp <= 0 or groan < Time.get_ticks_msec() and not player.block: groan = Time.get_ticks_msec() + 1500; Sound.at(player, "person_%s_%s" % [str(player.look.get("sex", "M")).to_lower(), "death" if me.hp <= 0 else "pain"], 0.0, -4.0)
+		if me.hp <= 0 or groan < Time.get_ticks_msec() and not player.block: groan = Time.get_ticks_msec() + 1500; Sound.at(player, "person_%s_%s" % [str(player.look.get("sex", "M")).to_lower(), "death" if me.hp <= 0 else "pain"])
 	player.hp = me.hp; player.stamina = me.stamina; player.mana = me.mana; player.ult = me.ult; player.ward = me.ward; skills.storm = me.storm; player.haste = me.speed; _stopped(me); player.winded = me.flags & 8 != 0; player.held = me.flags & 1; sight = me.flags >> 1 & 3; things.stab(me.flags & 16 != 0); player.hunted = sight == 2
 	if me.has("back"): player.position = me.pos + Vector3.UP * 0.3; player.velocity = Vector3.ZERO; player.down = 0.0; player.shown = ""
 	for q in list: if beasts.has(q.id): beasts[q.id].report(q)
@@ -1169,10 +1169,13 @@ func _windows(out: String) -> void:
 	things.traders = {"Maralthon": [{"id": "lockpick", "name": "Lockpick", "price": 8, "text": goods.lockpick.text}, {"id": "heal", "name": "Healing Draught", "price": 1500, "text": goods.heal.text}]}
 	await snap.call("hud")
 	eso.show_menu(true); await snap.call("menu")
-	for w in ["audio", "camera"]: eso.pages.show_page(w); await snap.call(w)
 	var press := func(n: String, part: float):  # with the mouse, as a player would: a place along that control
 		var q: Rect2 = eso.root.find(n).rect(); var at := Vector2(q.position.x + q.size.x * part, q.get_center().y) * eso.root.scale.x
 		for on in [true, false]: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = on; e.position = at; e.global_position = at; get_viewport().push_input(e, true); await get_tree().process_frame
+	eso.pages.show_page("audio"); await snap.call("audio")
+	for k in 5: await get_tree().process_frame
+	for q in [["intro", 7], ["fights", 2]]: await press.call("Options_%sDropdown" % q[0], 0.5); await snap.call(q[0]); await press.call("OptionList%d" % q[1], 0.3); print("SETTINGS ", q[0], " now ", eso.pages.Options.v[q[0]], ", list gone ", eso.pages.choice == null)
+	eso.pages.show_page("camera"); await snap.call("camera")
 	for k in 5: await get_tree().process_frame
 	await press.call("Options_third_xSlider", 0.9); await press.call("Options_invert_yCheckbox", 0.1); await press.call("Options_third_viewSlider", 0.1); var o: Dictionary = eso.pages.Options.v
 	var turn := func() -> Vector2: var was := Vector2(player.yaw, player.pitch); player.moved = Vector2(100, 100); player._look_about(); return (Vector2(player.yaw, player.pitch) - was).snappedf(0.001)

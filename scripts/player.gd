@@ -310,7 +310,7 @@ func _physics_process(dt: float) -> void:
 		if solid and air > 0.2: land = "FallLand" if down > HARD else "LandingRun" if wished > 1 else "Landing"; landing = {"FallLand": 1.2, "LandingRun": 0.4}.get(land, 0.7)
 		air = 0.0; down = 0.0; top = position.y; if not solid or velocity.y <= 0: jumped = false
 	else: air += dt; down = maxf(down, -velocity.y); top = maxf(top, position.y)
-	if solid and falling > 0.3 and world: Sound.at(self, "land_" + world.feel(position), 0.0, minf(falling * 6 - 4, 6))
+	if solid and falling > 0.3 and world: Sound.at(self, "land_" + world.feel(position))
 	if skin3d and world: Sound.feet(self, skin3d.get_node("Skeleton3D"), "" if wished < 0.8 or not (solid or stepping > 0) or rolling > 0 else "creep" if crouch else "sprint" if sprinting else "walk" if block else "run", world)
 	if world and not fly and world.wet(position, 1.2):
 		stroke -= dt; if stroke <= 0 and wished > 0.5: stroke = 1.1; Sound.at(self, "stroke")

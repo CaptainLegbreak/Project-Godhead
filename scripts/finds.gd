@@ -142,7 +142,7 @@ func _fishing(dt: float) -> void:
 		line.spent += dt
 		if player.busy == "" or player.hp <= 0 or player.global_position.distance_to(line.pos) > 0.6: net.deed("reel"); _in(); return  # walked off
 		if line.state == "cast" and line.spent > 3.2: line.state = "wait"; player.busy = "FishIdle"
-		if line.t <= 0 and line.state != "bite": line.state = "bite"; line.t = line.on; player.busy = "FishReel"; Sound.at(player, "bite", 0.0, 4.0); if standing.has(line.q.id): _splash(standing[line.q.id])
+		if line.t <= 0 and line.state != "bite": line.state = "bite"; line.t = line.on; player.busy = "FishReel"; Sound.at(player, "bite"); if standing.has(line.q.id): _splash(standing[line.q.id])
 		elif line.t <= 0: reel()
 	elif line.t <= 0: _in()
 func _in() -> void:
