@@ -46,3 +46,5 @@ __pycache__/
 *.db-*
 *.import
 /behavior_match/
+
+renderer.txt

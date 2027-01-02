@@ -148,9 +148,16 @@ static func surface(blob: PackedByteArray, o: int, n: int, c: int, boned := fals
 	for q in range(0, c, 3): var t := ix[q + 1]; ix[q + 1] = ix[q + 2]; ix[q + 2] = t
 	a[Mesh.ARRAY_INDEX] = ix; return a
 ## The material of anything with a body: people, creatures, weapons, chests.
-static func skin_of(im: Image) -> ShaderMaterial:
-	var m := ShaderMaterial.new(); m.shader = shader(["BODY", "CUT 0.35"], "cull_disabled")
+## bumps, shine: the two other pictures ESO has of every skin. deep: the same for a body painted here, as Tailor.deep gives them.
+static func skin_of(im: Image, bumps: Image = null, shine: Image = null, deep := []) -> ShaderMaterial:
+	var on := ["BODY", "CUT 0.35"]; if deep: on.append("SPLIT")
+	if bumps: on.append("NORMALS")
+	if shine: on.append("GLOSS")
+	var m := ShaderMaterial.new(); m.shader = shader(on, "cull_disabled")
 	if im: m.set_shader_parameter("base", ImageTexture.create_from_image(im))
+	if bumps: m.set_shader_parameter("bumps", ImageTexture.create_from_image(bumps))
+	if shine: m.set_shader_parameter("shiny", ImageTexture.create_from_image(shine))
+	for i in deep.size(): m.set_shader_parameter(["deep_n", "deep_s", "deep_e"][i], deep[i])
 	return m
 static var _rules := {}
 ## A file from content/ (kinds, items, quests), read once.

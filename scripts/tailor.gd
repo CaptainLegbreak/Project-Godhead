@@ -31,7 +31,7 @@ static func mesh(dir: String, key: String, df: Dictionary, looks: Array) -> Arra
 	if not df.d.has("shape") or not ready(dir): return null
 	var id := "%s %s" % [key, looks]; if made.has(id): return made[id]
 	var w := worn(df.d.sex, looks); var on: Array = w.on; var use: Dictionary = w.use; var pieces: Array = w.pieces; var hat: bool = w.hat
-	var m := GameWorld.skin_of(_paint(dir, key, df.d, on, use)); var me := ArrayMesh.new(); var ivory := GameWorld.skin_of(_plain(Color8(214, 200, 168))); var bones := _bones(df.d.shape); var own := FileAccess.get_file_as_bytes("%s/%s.bin" % [dir, key])
+	var m := GameWorld.skin_of(_paint(dir, key, df.d, on, use), null, null, deep("%s/tex/%s.skin" % [dir, key], _under(dir, on))); var me := ArrayMesh.new(); var ivory := GameWorld.skin_of(_plain(Color8(214, 200, 168))); var bones := _bones(df.d.shape); var own := FileAccess.get_file_as_bytes("%s/%s.bin" % [dir, key])
 	for s in df.d.surfaces:
 		var n: String = s.mesh.get_slice(":", 0); if n in SWAPS or n.begins_with("extra") and hat: continue
 		if n.begins_with("extra") and not n in ["extra6", "extra58", "extra60"]: continue
@@ -54,6 +54,27 @@ static func _fit(o: int, n: int, c: int, bones: Array) -> Array:
 		for k in range(i * 4, i * 4 + 4): if w[k] > 0: var t: Transform3D = bones[by[k]]; p += t * v[i] * w[k]; q += t.basis * nn[i] * w[k]
 		v[i] = p; nn[i] = q.normalized()
 	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = nn; return a
+## Bumps and shine of a body with these layers on: FILE.n.png, .s.png and .e.png of the bare skin and of every layer, laid over one another where
+## the colours are. layers: [file without its ending, where]. Empty when the skin has none.
+static var sheets := {}
+static func _sheet(f: String) -> Image:
+	if not sheets.has(f):
+		if sheets.size() > 150: sheets.clear()
+		var im: Image = Image.load_from_file(f) if FileAccess.file_exists(f) else null
+		if im: im.convert(Image.FORMAT_RGBA8)
+		sheets[f] = im
+	return sheets[f]
+static func deep(skin: String, layers: Array) -> Array:
+	var out := []
+	for e in [".n.png", ".s.png", ".e.png"]:
+		var im := _sheet(skin + e); if im == null: return []
+		im = im.duplicate()
+		for l in layers: var p := _sheet(l[0] + e); if p: im.blend_rect(p, Rect2i(Vector2i.ZERO, p.get_size()), l[1])
+		im.generate_mipmaps(); out.append(ImageTexture.create_from_image(im))
+	return out
+static func _under(dir: String, on: Array) -> Array:
+	var out := []; for g in on: for l in g.layers: out.append(["%s/tex/%s" % [dir, str(l[1]).get_basename()], Vector2i(int(l[2]), int(l[3]))])
+	return out
 static func _plain(c: Color) -> Image: var im := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8); im.fill(c); return im
 static func _paint(dir: String, key: String, d: Dictionary, on: Array, use: Dictionary) -> Image:
 	var im := Image.load_from_file("%s/tex/%s.skin.png" % [dir, key]); im.convert(Image.FORMAT_RGBA8)

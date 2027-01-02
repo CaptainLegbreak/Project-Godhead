@@ -310,5 +310,7 @@ distortion and the glass-like effect materials.
 - Some models carry others: a portal's frame its swirl, for one. `tools/attached.py` finds them, and `tools/export_world.py` puts them in their places.
 - Before anything is added that the real game has: look for it in the game's code and tables first, and do what they do. Only what the real server would send may be made up.
 - Judge looks with Forward+, not with OpenGL: the latter adds lights up differently and hides such faults.
-- People and creatures get the game's light but not yet their surface-detail and shine pictures. Weather, the two moons and dyes are not done. ESO works out its weather in the client, from the clock: a region has four kinds, each with a likelihood, and there is a new draw every hour of the game.
+- People, clothes, hair, creatures and weapons have all three pictures ESO has of each: colour, bumps and shine, and the models' own normals. Dyes change the shine as well (table 81: +45 the shine's colour, +57 glow, +61 how sharp, +65 rim): that is what tells cloth from steel. Caches from before keep working, they just stay flat; `tools/skin_creatures.py OLD NEW` brings creatures up to date without touching their moves.
+- Start it with Vulkan or Direct3D 12 (the usual way). In the simple OpenGL way sunlit snow turns all white and water black; `renderer.txt` says which one ran.
+- ESO's correction of the whole picture (levels, contrast, saturation per place, `colorcorrection`) is not done: bright snow facing the sun can still burn out. ESO works out its weather in the client, from the clock: a region has four kinds, each with a likelihood, and there is a new draw every hour of the game.
 - It draws with Forward+ and falls back to OpenGL on graphics cards without Vulkan.

@@ -1,4 +1,4 @@
-// Scenery and people. scripts/world.gd puts the shader type, render modes and the switches (CUT, BLEND, BODY, NORMALS, GLOSS, LAYER, RELIEF, ROLL, SOFT, MIST) in front.
+// Scenery and people. scripts/world.gd puts the shader type, render modes and the switches (CUT, BLEND, BODY, NORMALS, GLOSS, LAYER, RELIEF, ROLL, SOFT, MIST, SPLIT) in front.
 #include "res://shaders/light.gdshaderinc"
 uniform sampler2D base : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 #ifdef NORMALS
@@ -6,6 +6,22 @@ uniform sampler2D bumps : filter_linear_mipmap_anisotropic, repeat_enable;
 #endif
 #ifdef GLOSS
 uniform sampler2D shiny : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
+#ifdef SPLIT
+// Bumps and shine of a body painted while the game runs, in three plain pictures: sideways, up, rim; shine; how sharp the shine is, glow.
+uniform sampler2D deep_n : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D deep_s : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D deep_e : filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
+#if defined(BODY) && (defined(NORMALS) || defined(SPLIT))
+// The ways in which the picture runs right and down over the surface. Bodies bring none along, so they come from how place and picture change from
+// one dot of the screen to the next. That holds for mirrored halves, too.
+vec3 bent(vec2 xy, vec3 p, vec2 uv, vec3 n) {
+	vec3 px = dFdx(p), py = dFdy(p); vec2 ux = dFdx(uv), uy = dFdy(uv); float d = ux.x * uy.y - uy.x * ux.y;
+	if (abs(d) < 1e-14) return n;
+	vec3 t = (px * uy.y - py * ux.y) * sign(d), b = (py * ux.x - px * uy.x) * sign(d); t -= n * dot(n, t); b -= n * dot(n, b);
+	return normalize(t / max(length(t), 1e-12) * xy.x + b / max(length(b), 1e-12) * xy.y + n * sqrt(max(1.0 - dot(xy, xy), 0.0)));
+}
 #endif
 #ifdef LAYER
 uniform sampler2D mask : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
@@ -60,10 +76,18 @@ void fragment() {
 #ifdef NORMALS
 	vec4 b = texture(bumps, UV_); glow = b.r; rim = b.b * b.b;
 	vec2 xy = b.ag * 2.0 - 1.0;
+#ifdef BODY
+	n = bent(xy, VERTEX, UV_, n);
+#else
 #ifdef RELIEF
 	vec4 f = texture(finer, UV2_); xy += f.ag * 2.0 - 1.0; glow = max(glow, f.r); rim = max(rim, f.b * f.b);
 #endif
 	n = normalize(TANGENT * xy.x + BINORMAL * xy.y + n * sqrt(max(1.0 - dot(xy, xy), 0.0)));
+#endif
+#endif
+#ifdef SPLIT
+	vec3 dn = texture(deep_n, UV_).rgb; vec2 de = texture(deep_e, UV_).rg; s = vec4(texture(deep_s, UV_).rgb, de.r); glow = de.g; rim = dn.b * dn.b;
+	n = bent(dn.rg * 2.0 - 1.0, VERTEX, UV_, n);
 #endif
 #ifdef RELIEF
 	if (has_second > 0.5) { vec4 o = texture(second, UV2_); c.rgb = mix(c.rgb, o.rgb, c.a); s = mix(s, vec4(vec3(o.a * o.a), 0.0), c.a); } // where the first picture is solid the second shows

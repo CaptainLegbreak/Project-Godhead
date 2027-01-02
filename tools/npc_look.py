@@ -7,6 +7,13 @@ u=lambda y,o:struct.unpack_from('>I',y,o)[0]
 ROW={61:('Skeleton','M'),1:('Breton','M'),46:('Breton','F'),22:('Altmer','M'),37:('Altmer','F'),23:('Orc','M'),45:('Orc','F'),24:('Dunmer','M'),40:('Dunmer','F'),25:('Nord','M'),41:('Nord','F'),26:('Redguard','M'),42:('Redguard','F'),27:('Bosmer','M'),39:('Bosmer','F'),28:('Khajiit','M'),43:('Khajiit','F'),29:('Argonian','M'),44:('Argonian','F'),425:('Imperial','M'),427:('Imperial','F')}
 MARK=bytes.fromhex('000000c80000000004000000001d')  # fixed bytes a little before posture and look
 LISTS={0:'hair',1:'hair_colour',2:'skin',3:'beard',9:'eye',10:'age',11:'brow'}
+class Dye(list):
+    """a colour that also knows what it does to the shine: [how much of the shine's red, green, blue stays, of its glow, sharpness, rim]"""
+    more=None
+def dye_of(y):
+    """table 81: +29 colour, +45 the shine's colour, +57 glow, +61 how sharp, +65 rim. Cloth has no sharpness and a wide rim, leather a little, metal much"""
+    if y is None:return None
+    v=np.frombuffer(y[29:69],'<f4').astype(float);c=Dye(round(q,3) for q in v[:3]);c.more=[round(float(12.92*q if q<=.0031308 else 1.055*q**(1/2.4)-.055),4) for q in v[4:7]]+[round(q,3) for q in v[7:10]];return c
 class Looks:
     def __init__(s,table):
         s.T={t:table(t) for t in(6,7,8,81,88,124,136)};s._b={}
@@ -51,7 +58,7 @@ class Looks:
             S.append((d,[[u(y,o+17*q+4*i) for i in range(4)] for q in range(n)]));o+=17*n
         return S
     def colour(s,t):
-        y=s.T[81].get(t);return [round(float(v),3) for v in np.frombuffer(y[29:41],'<f4')] if y else None
+        return dye_of(s.T[81].get(t))
     def look(s,npc,seed=None):
         y=s.T[8].get(npc)
         if y is None or len(y)<280:return None

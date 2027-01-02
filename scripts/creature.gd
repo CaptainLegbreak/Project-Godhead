@@ -22,7 +22,11 @@ static func define(dir: String, key: String) -> Dictionary:
 	var d: Dictionary = JSON.parse_string(t); var blob := FileAccess.get_file_as_bytes("%s/%s.bin" % [dir, key]); var me := ArrayMesh.new()
 	var im: Image = Image.load_from_file("%s/tex/%s" % [dir, d.texpng]) if d.has("texpng") else Dds.image("%s/tex/%d.dds" % [dir, int(d.tex)])
 	if im and d.has("texpng"): im.generate_mipmaps()
-	var m := GameWorld.skin_of(im); var lo := Vector3.INF; var hi := -Vector3.INF
+	var bumps: Image; var shine: Image
+	if d.has("texpng"):
+		var f := "%s/tex/%s" % [dir, str(d.texpng).get_basename()]; if FileAccess.file_exists(f + ".bumps.dds"): bumps = Dds.image(f + ".bumps.dds"); shine = Dds.image(f + ".shine.dds")
+	else: bumps = Dds.numbered(dir, d.get("bumps", 0)); shine = Dds.numbered(dir, d.get("shine", 0))
+	var m := GameWorld.skin_of(im, bumps, shine); var lo := Vector3.INF; var hi := -Vector3.INF
 	for s in d.surfaces:
 		me.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, GameWorld.surface(blob, int(s.off), int(s.nv), int(s.ni), true)); me.surface_set_material(me.get_surface_count() - 1, m if not s.has("tex") or int(s.tex) == int(d.get("tex", 0)) else GameWorld.skin_of(Dds.image("%s/tex/%d.dds" % [dir, int(s.tex)])))
 		lo = lo.min(Vector3(s.lo[0], s.lo[1], s.lo[2])); hi = hi.max(Vector3(s.hi[0], s.hi[1], s.hi[2]))

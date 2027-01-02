@@ -13,6 +13,10 @@ func cache_dir(w: String) -> String:
 func _ready() -> void:
 	if arg("speed") != "": Engine.time_scale = float(arg("speed")); Engine.max_physics_steps_per_frame = 40  # tests, together with a server whose clock runs as fast
 	var root := ProjectSettings.globalize_path("res://cache"); var cover: CanvasLayer
+	if DisplayServer.get_name() != "headless":  # the simple OpenGL way adds sunlight up wrongly: snow goes all white, water black. Good to know when somebody sees that
+		var way := RenderingServer.get_current_rendering_method(); var note := FileAccess.open("res://renderer.txt", FileAccess.WRITE)
+		if note: note.store_line("%s, %s, %s, %s" % [way, RenderingServer.get_current_rendering_driver_name(), RenderingServer.get_video_adapter_name(), Time.get_datetime_string_from_system()]); note.close()
+		if way == "gl_compatibility": push_warning("No Vulkan or Direct3D 12 here: the light will be wrong, see renderer.txt")
 	Sound.start(root, self); if arg("hear") != "": Sound.record(); tree_exiting.connect(func(): print("HEARD ", Sound.asked); Sound.save(arg("hear")))
 	if Front.onward:
 		over = Front.onward; Front.onward = {}; add_child(net); cover = Front.loading(self, JSON.parse_string(FileAccess.get_file_as_string(root + "/ui/front.json")).zones.get(over.world, {})) if EsoUi.ready(root) else null

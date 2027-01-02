@@ -1,5 +1,7 @@
 class_name Dds
 ## Loads DXT1/3/5 DDS files produced by the exporter straight from disk.
+## tex/NUMBER.dds of a folder; nothing for number 0 or a picture that was not converted.
+static func numbered(dir: String, n) -> Image: var f := "%s/tex/%d.dds" % [dir, int(n)]; return image(f) if int(n) and FileAccess.file_exists(f) else null
 static func image(path: String) -> Image:
 	var d := FileAccess.get_file_as_bytes(path)
 	if d.size() < 132 or d.slice(0, 4).get_string_from_ascii() != "DDS ": return null

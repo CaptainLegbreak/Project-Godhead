@@ -149,7 +149,7 @@ static func choices(who: String, c: Dictionary, hat := false) -> Array:
 	for l in ["age", "body", "head", "brow", "adornment", "hair"]:
 		var g := str(int(R[l][c[l]])) if R[l] else "0"; if g == "0" or not book.garb.has(g) or not book.garb[g].has(sex): continue
 		var q: Dictionary = book.garb[g][sex]; var mine: bool = l in ["hair", "brow"] or l == "adornment" and not book.garb[g].dye.any(func(v): return v != null); var skip := (6 if hat else 60) if l == "hair" and q.mesh.any(func(v): return int(v[0]) == (60 if hat else 6)) else -1
-		out.append({"list": l, "mesh": q.mesh.filter(func(v): return v[1] and int(v[0]) != skip).map(func(v): return v[1]), "layers": q.layers.filter(func(v): return int(v[0]) != skip), "dye": tint if mine else book.garb[g].dye, "hair": mine})
+		out.append({"list": l, "mesh": q.mesh.filter(func(v): return v[1] and int(v[0]) != skip).map(func(v): return v[1]), "layers": q.layers.filter(func(v): return int(v[0]) != skip), "dye": tint if mine else book.garb[g].dye, "hair": mine, "dull": (R.get("tint_dull", [[]])[c.tint] if R.tint else []) if mine else book.garb[g].get("dull", [])})
 	return out
 # -- skin -----------------------------------------------------------------------------
 static func _pic(path: String) -> Texture2D:
@@ -164,7 +164,8 @@ static func paint(df: Dictionary, on: Array, use: Dictionary) -> ShaderMaterial:
 	var sheet := "%s/looks/%d.png" % [dir, int(R.skins[book.skins.find(build[0][0])])]; var ch := choices(who, c); var worn := on.map(func(g): return g.layers)
 	var id := str([who, sheet, LISTS.map(func(l): return c[l]), worn]); if skins.has(id): return skins[id]
 	if skins.size() > 40: skins.clear()
-	var m := GameWorld.skin_of(null); m.set_shader_parameter("base", last.get(who, _pic(sheet))); skins[id] = m; if DisplayServer.get_name() == "headless": return m
+	var deep := [] if DisplayServer.get_name() == "headless" else _deep(dir, sheet.get_basename(), R, c, ch, Tailor._under(dir, on))
+	var m := GameWorld.skin_of(null, null, null, deep); m.set_shader_parameter("base", last.get(who, _pic(sheet))); skins[id] = m; if DisplayServer.get_name() == "headless": return m
 	var vp := SubViewport.new(); vp.size = Vector2i(1024, 512); vp.transparent_bg = true; vp.disable_3d = true; vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var skin := ShaderMaterial.new(); skin.shader = load("res://shaders/skin_paint.gdshader"); var has := Vector3.ZERO; var over := []
 	skin.set_shader_parameter("tone", _v(R.skin[c.skin])); skin.set_shader_parameter("iris", _v(R.eye[c.eye])); skin.set_shader_parameter("eyes", EYES.get(who.get_slice("_", 0), EYES[""])); skin.set_shader_parameter("tail", 1.0 if R.parts.size() > 1 else 0.0)
@@ -180,6 +181,29 @@ static func paint(df: Dictionary, on: Array, use: Dictionary) -> ShaderMaterial:
 		for i in o[3].size(): if o[3][i]: d[i] = 1; s.set_shader_parameter("dye%d" % i, _v(o[3][i]))
 		s.set_shader_parameter("dyed", d); _rect(vp, o[0], o[1], s)
 	Engine.get_main_loop().root.add_child.call_deferred(vp); _dry(vp, m, who, dir, on, use); return m
+## Bumps and shine of the painted body, put together like its colours: [sideways, up, rim], [shine], [how sharp, glow], see Tailor.deep.
+static func _deep(dir: String, skin: String, R: Dictionary, c: Dictionary, ch: Array, clothes: Array) -> Array:
+	if not FileAccess.file_exists(skin + ".n.png"): return []
+	var out := []; var n := int(R.skins.find(float(skin.get_file()))); var mask := int(R.skin_masks[n]) if R.has("skin_masks") and n >= 0 else 0
+	var all := [[skin, Vector2i.ZERO, mask, [R.skin_dull[c.skin], R.eye_dull[c.eye]] if R.has("skin_dull") else [], false]]
+	for q in ch: for l in q.layers: if not l[5]: all.append(["%s/looks/%d" % [dir, int(l[1])], Vector2i(int(l[3]), int(l[4])), int(l[2]), q.dull, q.hair])
+	for l in clothes: all.append([l[0], l[1], 0, [], false])
+	for i in 3:
+		var vp := SubViewport.new(); vp.size = Vector2i(1024, 512); vp.transparent_bg = true; vp.disable_3d = true; vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		for l in all:
+			var p := _pic(l[0] + [".n.png", ".s.png", ".e.png"][i]) if FileAccess.file_exists(l[0] + [".n.png", ".s.png", ".e.png"][i]) else null; if not p: continue
+			var s := ShaderMaterial.new(); s.shader = load("res://shaders/skin_dull.gdshader"); if l[2]: s.set_shader_parameter("mask", _pic("%s/looks/%d.png" % [dir, l[2]]))
+			s.set_shader_parameter("hair", l[4])
+			for k in l[3].size():
+				var d = l[3][k]; if d: s.set_shader_parameter("dye%d" % k, [Vector3(1, 1, d[5]), Vector3(d[0], d[1], d[2]), Vector3(d[4], d[3], 1)][i])
+			_rect(vp, p, l[1], s)
+		var im := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8); im.fill([Color(0.5, 0.5, 0), Color.BLACK, Color.BLACK][i]); var t := ImageTexture.create_from_image(im); out.append(t)
+		Engine.get_main_loop().root.add_child.call_deferred(vp); _dry_deep(vp, t)
+	return out
+static func _dry_deep(vp: SubViewport, t: ImageTexture) -> void:
+	await Engine.get_main_loop().process_frame; await RenderingServer.frame_post_draw; await RenderingServer.frame_post_draw
+	var im := vp.get_texture().get_image(); vp.queue_free(); if not im: return
+	im.convert(Image.FORMAT_RGBA8); im.generate_mipmaps(); t.set_image(im)
 static func _rect(up: Node, t: Texture2D, at: Vector2, m: Material) -> void: var r := TextureRect.new(); r.texture = t; r.position = at; r.material = m; up.add_child(r)
 static func _dry(vp: SubViewport, m: ShaderMaterial, who: String, dir: String, on: Array, use: Dictionary) -> void:
 	await Engine.get_main_loop().process_frame; await RenderingServer.frame_post_draw; await RenderingServer.frame_post_draw

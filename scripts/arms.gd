@@ -16,7 +16,7 @@ static func load_piece(dir: String, id: int) -> Array:
 	if staves.is_empty() and FileAccess.file_exists(dir + "/staves.json"): staves = JSON.parse_string(FileAccess.get_file_as_string(dir + "/staves.json"))
 	var list := []
 	for p in book.get(str(id), []):
-		var blob := FileAccess.get_file_as_bytes("%s/%s.bin" % [dir, p.file]); var me := ArrayMesh.new(); var m := GameWorld.skin_of(Dds.image("%s/tex/%d.dds" % [dir, int(p.tex)]))
+		var blob := FileAccess.get_file_as_bytes("%s/%s.bin" % [dir, p.file]); var me := ArrayMesh.new(); var m := GameWorld.skin_of(Dds.image("%s/tex/%d.dds" % [dir, int(p.tex)]), Dds.numbered(dir, p.get("bumps", 0)), Dds.numbered(dir, p.get("shine", 0)))
 		for s in p.surfaces:
 			me.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, GameWorld.surface(blob, int(s[0]), int(s[1]), int(s[2]))); me.surface_set_material(me.get_surface_count() - 1, m)
 		list.append({"slot": p.slot, "mesh": me})

@@ -13,7 +13,7 @@ A slider moves, turns and sizes shaping bones in their own space, on top of the 
 import sys,os,json,base64,zlib
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from export_person import *
-from npc_look import Looks,ROW,u
+from npc_look import Looks,Dye,ROW,u
 from export_wardrobe import dyes
 POSES={'body':('Muscular','Fat','Thin','Athletic','Stocky','Average'),'face':('Handsome','Soft','Angular','Rugged','Average')}
 SKINS=('Muscular','Athletic','Thin','Average','Fat','Stocky')   # the order of the named poses, and so, we take it, of the six skins
@@ -81,7 +81,7 @@ def main(cache):
             blob.extend(V.tobytes()+nn.tobytes()+uv.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+ix.tobytes()+al[j].astype('<i4').tobytes()+w.astype('<f4').tobytes());mesh[k].append([o,len(V),len(ix)])
         return k
     def wear(g,sex):
-        q=garb.setdefault(str(g),{'dye':[srgb(c) for c in dyes(T,g) or []]});fi='MF'.index(sex)
+        q=garb.setdefault(str(g),{'dye':[srgb(c) for c in dyes(T,g) or []],'dull':[c and c.more for c in dyes(T,g) or []]});fi='MF'.index(sex)
         if sex in q:return
         q[sex]=dict(mesh=[],layers=[])
         for w in entries(T[88][g]):
@@ -98,7 +98,7 @@ def main(cache):
     for t,(race,sex) in ROW.items():
         if race=='Skeleton':continue
         high,pre,_=body(T[7][t]);mine=u(T[6][u(T[78][next(i for i,k in KEY.items() if k==race)],26+4*'MF'.index(sex))],25);L,_,_=K.body(mine);skins=body(T[7][mine])[2];folk=K.body(t)[0];one=lambda l:[e[0] for e in l];R=dict(heights=high,skins=[])
-        for s in skins:R['skins'].append(pic(u(T[79][s],25)));bare(f"{out}/looks/{R['skins'][-1]}",*(u(T[79][s],q) for q in(25,29,33)))
+        for s in skins:R['skins'].append(pic(u(T[79][s],25)));bare(f"{out}/looks/{R['skins'][-1]}",*(u(T[79][s],q) for q in(25,29,33)));R.setdefault('skin_masks',[]).append(pic(u(T[79][s],37)) if u(T[79][s],37) else 0)
         for nm,li in(('hair',0),('adornment',3),('head',7),('body',8),('age',10),('brow',11)):
             R[nm]=[];
             for g in one(L[li]):
@@ -110,11 +110,11 @@ def main(cache):
             R[nm]=[]
             for g in one(L[li]):
                 c=srgb(K.colour(g))
-                if c:R[nm].append(c)
-        R['tint']=[]
+                if c:R[nm].append(c);R.setdefault(nm+'_dull',[]).append(K.colour(g).more)
+        R['tint']=[];R['tint_dull']=[]
         for e in L[1]:
             c=[srgb(K.colour(q)) for q in e]
-            if c[0]:R['tint'].append(c)
+            if c[0]:R['tint'].append(c);R['tint_dull'].append([(K.colour(q) or Dye()).more for q in e])
         R['shown']={k:len(R[k]) for k in('hair','adornment','head','body','age','brow','skin','eye','tint')}
         head=3 if race=='Khajiit' else 2 if race=='Argonian' else 0;R['parts']=[add(sex,P[sex]['Head'][head],'Head')]
         if head:R['parts'].append(add(sex,P[sex]['Tail'][head],'Tail'))
@@ -149,6 +149,8 @@ def main(cache):
             for g in(d['hair'],s.get('beard'),d['brow']):
                 if g and g in T[88]:wear(g,x.upper())
             old[key]=dict(hair=where(R['hair'],d['hair']),tint=where(R['tint'],hd) if hd[0] else 0,skin=where(R['skin'],srgb(d['skin_dye'])),eye=where(R['eye'],srgb(d['eye_dye'])),adornment=where(R['adornment'],s.get('beard') or 0) if x=='m' else 0,brow=where(R['brow'],d['brow']),build=spot('body',*d['build']),face=spot('face',*d['face']))
+            for nm,m in(('tint',[(c or Dye()).more for c in d['hair_dye'] or []]),('skin',(d['skin_dye'] or Dye()).more),('eye',(d['eye_dye'] or Dye()).more)):
+                if len(R[nm])>len(R[nm+'_dull']):R[nm+'_dull'].append(m)  # where() had to add this one
     sort_out(out,garb);json.dump(dict(bones=list(names),mesh=mesh,garb=garb,races=races,sliders=SL,shapes=SHAPES,old=old,skins=SKINS),open(out+'/looks.json','w'),default=float);open(out+'/looks.bin','wb').write(blob)
     print(len(garb),'things',len(mesh),'models',len(saved),'pictures',len(blob)>>20,'MB')
 if __name__=='__main__':main(sys.argv[1])
