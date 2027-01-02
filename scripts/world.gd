@@ -182,7 +182,6 @@ func _material(s: Dictionary) -> ShaderMaterial:
 		if s.get("diffuse2") and _texture(int(s.diffuse2)): m.set_shader_parameter("second", _texture(int(s.diffuse2))); m.set_shader_parameter("has_second", 1.0)
 	if s.get("roll"): on.append("ROLL"); m.set_shader_parameter("roll", Vector4(s.roll[0], s.roll[1], s.roll[2], s.roll[3]))
 	if s.get("glows"): m.set_shader_parameter("glows", Vector3(s.glows[0], s.glows[1], s.glows[2]))
-	if s.get("shine"): m.set_shader_parameter("shine_", float(s.shine))  # ours, where ESO has an effect not read yet
 	if int(s.get("kind", 0)) == 2:
 		on.append("MIST"); if not on.has("ROLL"): on.append("ROLL")
 	elif s.get("soft") and (fx or int(s.alpha) == 4): on.append("SOFT"); m.set_shader_parameter("soft", float(s.soft))
@@ -191,6 +190,7 @@ func _material(s: Dictionary) -> ShaderMaterial:
 	elif int(s.alpha) == 3: on.append("CUT 0.4")
 	if int(s.two) or fx: modes.append("cull_disabled")
 	m.shader = shader(on, ", ".join(modes)); m.set_shader_parameter("base", _texture(int(s.tex)))
+	if s.get("order"): m.render_priority = int(s.order)
 	if fx and not s.has("kind"): m.set_shader_parameter("fade", 0.6)
 	return m
 

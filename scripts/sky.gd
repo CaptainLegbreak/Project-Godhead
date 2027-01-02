@@ -65,8 +65,10 @@ func apply() -> void:
 	# the sun by day, the moon's light by night, both coming over from east to west
 	var a := (hour - 6.5) / 11.0 * PI if night < 0.5 else fposmod(hour - 19.0, 24.0) / 10.0 * PI; a = clampf(a, 0.16, PI - 0.16); var to := Vector3(cos(a), sin(a) * 0.8, 0.55).normalized()
 	if still: to = Vector3(sin(deg_to_rad(still[0])) * cos(deg_to_rad(still[1])), sin(deg_to_rad(still[1])), -cos(deg_to_rad(still[0])) * cos(deg_to_rad(still[1])))
-	toward = to
-	sun.look_at_from_position(Vector3.ZERO, -to, Vector3.UP); sun.light_color = v.sun.linear_to_srgb(); sun.light_energy = v.sun_power; sun.visible = v.sun_power > 0.01 and not under; rays.visible = sun.visible
+	toward = to; var from := to  # ESO holds the light higher than the sun one sees, so that shadows never get endless
+	if still.size() > 2: from = Vector3(to.x, 0, to.z).normalized() * cos(deg_to_rad(still[2])) + Vector3.UP * sin(deg_to_rad(still[2]))
+	sun.look_at_from_position(Vector3.ZERO, -from, Vector3.UP); sun.light_color = v.sun.linear_to_srgb(); sun.light_energy = v.sun_power; sun.visible = v.sun_power > 0.01 and not under; rays.visible = sun.visible
+	var ry: Color = v.get("rays", Color(0, 0.5, 1)); if rays.mesh: for q in [["above", ry.r], ["reach", ry.g], ["much", ry.b]]: rays.mesh.material.set_shader_parameter(q[0], q[1])
 	var amb: float = v.ambient * (4.0 if data.get("inside") else 1.0)  # lamps and glowing plants underground are not lights yet, so the general light stands in for them
 	if under:  # the same by day and night
 		amb = 1.6; v.sky = Color(0.42, 0.44, 0.5); v.ground = Color(0.4, 0.36, 0.32); v.fog = Color(0.035, 0.04, 0.055); v.fog_sun = v.fog; v.fog_near = 15.0; v.fog_far = 130.0; v.fog_top = 2.0; v.fog_power = 1.0

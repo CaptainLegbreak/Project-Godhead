@@ -18,7 +18,7 @@ void sky() {
 	vec3 c = mix(mix(horizon, sunside, side), zenith, up);
 	vec2 top = d.xz / (max(d.y, 0.0) + 0.25);
 	c += texture(stars, top * 0.6).rgb * night * smoothstep(0.0, 0.2, d.y);
-	c += disc.rgb * 6.0 * pow(max(dot(d, eso_sun_dir), 0.0), exp(5.0 + 5.0 * disc.a) * 1.5) + disc.rgb * 0.5 * pow(max(dot(d, eso_sun_dir), 0.0), exp(5.0 * disc.a) * 1.5);
+	c += disc.rgb * 6.0 * pow(max(dot(d, eso_sun_dir), 0.0), exp(5.0 + 5.0 * disc.a) * 1.5) + disc.rgb * pow(max(dot(d, eso_sun_dir), 0.0), exp(5.0 * disc.a) * 1.5);
 	if (!AT_CUBEMAP_PASS) {
 		vec4 h = texture(high, top * 0.35 + TIME * vec2(0.0025, -0.002)); h.a *= smoothstep(0.2, 0.55, d.y); c = over(c, h, high_c);
 		vec2 a = band(d, TIME * 0.0004), b = band(d, -TIME * 0.0004); vec4 f = textureLod(far1, a, 0.0); f.a *= inside(a.y); c = over(c, f, far1_c); f = textureLod(far2, b, 0.0); f.a *= inside(b.y); c = over(c, f, far2_c);

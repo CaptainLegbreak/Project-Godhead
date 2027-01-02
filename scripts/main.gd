@@ -1222,17 +1222,13 @@ func _mapshot(out: String) -> void:
 ## Pictures of the title, selection and creation screens. Makes two characters and enters the game with the second.
 func _frontshot(f: Front, out: String) -> void:
 	var shot := func(n: String):
-		if arg("pages") and not n in arg("pages").split(",") and not n.begins_with("scene_"): return  # drawing without a graphics card takes a minute each
+		if arg("pages") and not n in arg("pages").split(","): return  # drawing without a graphics card takes a minute each
 		await get_tree().create_timer(1.0).timeout; RenderingServer.render_loop_enabled = true
 		for i in 8: await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s_%s.jpg" % [out, n], 0.92); RenderingServer.render_loop_enabled = false; print("UI shot ", n)
 	seed(4); RenderingServer.render_loop_enabled = false; await shot.call("title"); f.go("select"); await get_tree().create_timer(2).timeout
 	for q in [["Aranel Swiftwind", "Bosmer", 1, "Ebonheart Pact", "Warden", 2], ["Dro-Zira", "Khajiit", 0, "Aldmeri Dominion", "Nightblade", 1]]: print("UI made ", await net.create(f.host, f.account, {"name": q[0], "race": q[1], "sex": q[2], "alliance": q[3], "cls": q[4], "look": q[5]}))
 	f._refresh(); await get_tree().create_timer(1).timeout; f.choose(0); await shot.call("select")
-	for n in arg("scenes").split(",", false):
-		f.set_scene(n); f._offer(n == arg("scenes").get_slice(",", 0))
-		for i in (f.people.size() if n == "alliance" else 0): f.choose(i); print("UI ", f.people[i].alliance, " stands before ", f.there)
-		await shot.call("scene_" + n)
 	f._sure(); await shot.call("delete"); f._unask()
 	f.go("create"); f.draft = {"sex": 0, "race": "Nord", "alliance": "Ebonheart Pact", "cls": "Dragonknight", "look": 1}; f._draft(); f._tab("Race"); await shot.call("race"); f._tab("Class"); await shot.call("class"); f._tab("Body"); await shot.call("body"); f._tab("Face"); await get_tree().create_timer(1).timeout; await shot.call("face"); f.chooser.scroll = 560; f.chooser.queue_redraw(); await shot.call("face2")
 	f.edit.text = "x"; f._make(); print("UI bad name: ", f.note.words); f.edit.text = "Hrothgar"; f._make()
@@ -1250,8 +1246,6 @@ func _frontclick(f: Front, out: String) -> void:
 	RenderingServer.render_loop_enabled = false
 	if Front.again: await wait.call(3.0); print("UI after logging out: ", f.page, " with ", f.people.map(func(c): return [c.name, c.world])); get_tree().quit(); return
 	await tap.call(mid.call(f.root, "TitlePlay")); await wait.call(2.0); print("UI page ", f.page)
-	await tap.call(mid.call(f.root, "SelectMenu1")); await wait.call(0.2); var was := f.scene
-	for n in ["daggerfall", "alliance", was]: await tap.call(mid.call(f.root, "Scene_" + n)); await wait.call(0.5); print("UI background ", f.scene, " shows ", f.there)
 	await tap.call(mid.call(f.root, "ZO_CharacterSelectCreate")); await wait.call(0.5); print("UI page ", f.page)
 	await tap.call(mid.call(f.root, "ZO_CharacterCreateGenderSelectionFemaleButton")); await tap.call(mid.call(f.root, "ZO_CharacterCreateRaceColumn13")); await tap.call(mid.call(f.root, "ZO_CharacterCreateRaceAllianceSelector3")); print("UI draft ", f.draft)
 	await tap.call(mid.call(f.root, "TabClass")); await wait.call(0.2); await tap.call(mid.call(f.root, "ClassPick6")); print("UI draft ", f.draft.cls); await tap.call(mid.call(f.root, "TabFace")); await wait.call(0.2); 

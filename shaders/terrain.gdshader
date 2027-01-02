@@ -6,7 +6,7 @@ uniform sampler2D splat_id : filter_nearest, repeat_disable;
 uniform sampler2D splat_w : filter_nearest, repeat_disable;
 uniform sampler2D paint : source_color, filter_linear, repeat_disable, hint_default_white;
 uniform vec2 world_size;
-uniform vec4 look[32]; // gloss, edge, metres per tile, has bumps
+uniform vec4 look[32]; // gloss, edge, size of a tile, in 25/16 of a metre, has bumps
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void one(ivec2 t, ivec2 sz, vec2 dx, vec2 dy, float near, float part, inout vec4 c, inout vec4 b, inout vec2 g) {
@@ -14,7 +14,7 @@ void one(ivec2 t, ivec2 sz, vec2 dx, vec2 dy, float near, float part, inout vec4
 	ivec4 id = ivec4(texelFetch(splat_id, t, 0) * 255.0 + 0.5); vec4 w = texelFetch(splat_w, t, 0); w *= part / max(w.x + w.y + w.z + w.w, 0.001);
 	for (int i = 0; i < 4; i++) {
 		if (w[i] < 0.01) continue;
-		vec4 k = look[id[i]]; float s = 1.0 / k.z; vec3 uv = vec3(wp.xz * s, float(id[i]));
+		vec4 k = look[id[i]]; float s = 0.64 / k.z; vec3 uv = vec3(wp.xz * s, float(id[i]));
 		c += textureGrad(ground, uv, dx * s, dy * s) * w[i]; g += k.xy * w[i];
 		b += (near > 0.0 && k.w > 0.5 ? textureGrad(bumps, uv, dx * s, dy * s) : vec4(0.0, 0.5, 0.0, 0.5)) * w[i];
 	}

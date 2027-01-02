@@ -44,6 +44,7 @@ def ways(E,X):
     if 'detail' in X and str(E.get('detail') or '').lower().endswith('_n.dds'):o['relief']=X.pop('detail')
     q=[f('AnimateU_Layer1'),f('AnimateV_Layer1'),f('AnimateU_Layer2'),f('AnimateV_Layer2')]
     if any(q):o['roll']=q
+    if f('DrawOrder'):o['order']=int(f('DrawOrder'))
     if f('SoftAlphaDepth'):o['soft']=f('SoftAlphaDepth')
     q=[f('ZosDayGlow'),f('ZosDuskGlow'),f('ZosNightGlow')]
     if any(q) and q!=[1,1,1]:o['glows']=q   # older models have three noughts, torches too: taken as not said
@@ -93,7 +94,18 @@ def placed(q):
     O=[];L=[]
     for i in np.where((g==q)&(fam==0x40)&(l==21))[0]:
         o_,l_=pieces(decode(r[i]),(a[i]*250,b[i]*250));O.append(o_);L+=l_
-    return np.concatenate(O) if O else np.zeros((0,7)),L
+    return (hung(np.concatenate(O)) if O else np.zeros((0,7))),L
+def spin(x,y,z):
+    (c,d),(a,b),(e,f)=((np.cos(v),np.sin(v)) for v in(x,y,z));return np.array([[a,0,b],[0,1,0],[-b,0,a]])@np.array([[1,0,0],[0,c,-d],[0,d,c]])@np.array([[e,-f,0],[f,e,0],[0,0,1]])
+def hung(O):
+    """The same, and the models that ESO hangs on those things itself (tools/attached.py), each in its place."""
+    import attached;N=[]
+    for m in set(O[:,0].astype(int).tolist()):
+        for what,at,(head,pitch,roll),size in attached.parts(m):
+            if size!=1:continue                          # a thing in objects.f32 has no size of its own
+            for o in O[O[:,0]==m]:
+                R=spin(*o[4:7]);Q=R@spin(*np.radians([pitch,head,roll]));N.append([what,*(o[1:4]+R@np.array(at)),np.arcsin(np.clip(-Q[1,2],-1,1)),np.arctan2(Q[0,2],Q[2,2]),np.arctan2(Q[1,0],Q[1,1])])
+    return np.concatenate([O,np.array(N)]) if N else O
 def lights(q,out,L):
     """CACHE/N/lights.json: the lights, and how each kind of flicker goes: [least, most, shortest and longest time between changes]."""
     W=table(111);json.dump(dict(lights=L,flicker={i:[round(float(v),3) for v in struct.unpack_from('<4f',W[i],25)] for i in {l['flicker'] for l in L} if i in W}),open(out+'/lights.json','w'),separators=(',',':'))
@@ -119,13 +131,13 @@ def lighting(q):
         z=D[e];f=lambda o,n=3:[round(float(x),5) for x in struct.unpack_from('<%df'%n,z,o)];R=dict(id=e,cube=int.from_bytes(z[321:325],'big'),stars=0,clouds=[],inside=True)
         for n,a,c in(('day',33,145),('dusk',69,205),('night',105,265)):
             if not any(f(a)+f(a+12,2)):a,c=33,145
-            q=f(a+12,5);R[n]=dict(horizon=f(a),zenith=f(a),sunside=f(a),disc=[0,0,0],disc_gloss=0,fog=f(a),fog_sun=f(a),fog_near=q[0],fog_far=q[1],fog_top=q[2],fog_low=q[3],fog_power=q[4],
+            q=f(a+12,5);R[n]=dict(horizon=f(a),zenith=f(a),sunside=f(a),disc=[0,0,0],disc_gloss=0,fog=f(a),fog_sun=f(a),fog_near=q[0],fog_far=q[1],fog_power=q[2],fog_low=q[3],fog_top=q[4],rays=[0,0.5,0],
                 sun=[1,1,1],sun_power=0,sky=f(c),ground=f(c+16),ambient=f(c+28,1)[0],body=f(c+36),body_power=f(c+48,1)[0],body_glow=f(c+52,1)[0])
         return R
     z=S[e];f=lambda o,n=3:[round(float(x),5) for x in struct.unpack_from('<%df'%n,z,o)];i=lambda o:int.from_bytes(z[o:o+4],'big');R=dict(id=e,cube=i(885),stars=i(893))
-    for n,a,b,c in(('day',33,433,637),('dusk',165,485,721),('night',297,537,805)):
+    for n,a,b,c,r in(('day',33,433,637,589),('dusk',165,485,721,601),('night',297,537,805,613)):
         R[n]=dict(horizon=f(a),zenith=f(a+20),sunside=f(a+40),disc=f(a+60),disc_gloss=f(a+72,1)[0],
-            fog=f(b),fog_sun=f(b+16),fog_near=f(b+28,1)[0],fog_far=f(b+32,1)[0],fog_top=f(b+36,1)[0],fog_low=f(b+40,1)[0],fog_power=f(b+44,1)[0],
+            fog=f(b),fog_sun=f(b+16),fog_near=f(b+28,1)[0],fog_far=f(b+32,1)[0],fog_power=f(b+36,1)[0],fog_low=f(b+40,1)[0],fog_top=f(b+44,1)[0],rays=f(r),   # rays: from what brightness, how far smeared, how strong
             sun=f(c),sun_power=f(c+12,1)[0],sky=f(c+20),ground=f(c+36),ambient=f(c+48,1)[0],body=f(c+56),body_power=f(c+68,1)[0],body_glow=f(c+72,1)[0])
     L=[]
     for o in(973,1053,1133):

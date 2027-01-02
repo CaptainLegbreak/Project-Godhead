@@ -85,4 +85,4 @@ def main(cache,worlds):
 def sets(b):return {u_(b,29+9*k):u_(b,33+9*k) for k in range(min(u_(b,25),12))}
 def steps(x):return E.steps({0:{0:b'\0'*100+(1).to_bytes(4,'big')},27:{1:x}},0)
 u_=E.u
-if __name__=='__main__':main(A[0],[int(v) for v in A[1:]])
+if __name__=='__main__':main(A[0],A[1:])

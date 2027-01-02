@@ -25,7 +25,6 @@ uniform sampler2D depths : hint_depth_texture, filter_nearest;
 uniform float soft = 0.0;
 #endif
 uniform vec3 glows = vec3(1.0); // by day, dusk, night
-uniform float shine_ = 0.0;
 uniform float fade = 1.0;
 uniform vec4 wash : source_color = vec4(1.0);
 #ifdef MIST
@@ -88,10 +87,6 @@ void fragment() {
 	vec3 f = -VIEW; vec3 r = normalize(cross(f, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); vec3 l = normalize(-2.0 * r + cross(r, f) + 2.0 * f);
 	EMISSION += eso_body.rgb * (c.rgb * (spread(dot(n, l)) + eso_body.a * pow(clamp(length(VERTEX) / 60.0, 0.0, 1.0), 2.0)) + v_spec * shine(n, l, VIEW, v_gloss));
 #endif
-	if (shine_ > 0.0) { // a whirl of blue light, brightest in the middle
-		float far = length(UV - vec2(0.238, 0.745)) / 0.11; float turn = atan(UV.y - 0.745, UV.x - 0.238) * 3.0 + far * 9.0 - TIME * 1.5;
-		EMISSION += shine_ * vec3(0.25, 0.45, 1.0) * smoothstep(1.0, 0.1, far) * (0.65 + 0.35 * sin(turn)) * (0.5 + c.a); c.a = smoothstep(1.05, 0.7, far);
-	}
 	FOG = fog_at(-eye, length(VERTEX));
 #ifdef CUT
 	ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = CUT;
