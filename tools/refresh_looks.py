@@ -1,7 +1,7 @@
 """Brings worlds that were exported earlier up to date with export_world.ways (running water, mist, finer bumps, glow), without making their models anew.
 Usage: python refresh_looks.py CACHE/WORLD [...]   (ESO_DEPOT as for export_world.py)"""
 import sys,os,json
-F=sys.argv[1:];sys.argv=['x','0','x'];sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+WORLDS=sys.argv[1:];sys.argv=['x','0','x'];sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from export_world import *
 seen={}
 def of(i):
@@ -22,7 +22,7 @@ def of(i):
                 if 'relief' in o and 'diffuse2' in X:o['diffuse2']=X['diffuse2']
             S.append((str(me['Name']),o))
     seen[i]=S;return S
-for d in F:
+for d in WORLDS:
     w=json.load(open(d+'/world.json'));n=bad=0;need=set()
     for m in w['models']:
         if not m.get('surfaces'):continue
