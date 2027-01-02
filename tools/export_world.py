@@ -46,7 +46,7 @@ def ways(E,X):
     if any(q):o['roll']=q
     if f('SoftAlphaDepth'):o['soft']=f('SoftAlphaDepth')
     q=[f('ZosDayGlow'),f('ZosDuskGlow'),f('ZosNightGlow')]
-    if 'ZosDayGlow' in E and q!=[1,1,1]:o['glows']=q
+    if any(q) and q!=[1,1,1]:o['glows']=q   # older models have three noughts, torches too: taken as not said
     return o
 def shade(v,u,fall):
     """Per corner: true normal, tangent (w = which way the other one points), colour, second texture position."""

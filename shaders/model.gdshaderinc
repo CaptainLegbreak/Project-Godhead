@@ -77,7 +77,7 @@ void fragment() {
 #ifndef BODY
 	c *= COLOR; s.rgb *= COLOR.rgb;
 #endif
-	glow *= dot(glows, eso_hours); float lit = clamp(1.0 - glow, 0.0, 1.0);
+	glow *= max(dot(glows, eso_hours), 0.0); float lit = clamp(1.0 - glow, 0.0, 1.0);
 	vec3 eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz; vec3 wn = (INV_VIEW_MATRIX * vec4(n, 0.0)).xyz;
 	v_spec = mix(s.rgb, vec3(1.0), clamp(edge(n, flat_n, VIEW) * rim, 0.0, 1.0)); v_gloss = s.a;
 	NORMAL = n; ALBEDO = c.rgb * lit; ROUGHNESS = 1.0; SPECULAR = 0.0;
