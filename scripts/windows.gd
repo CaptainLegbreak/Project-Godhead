@@ -144,7 +144,7 @@ func fill() -> void:
 	_hover({}, null)
 func _coins(l: EsoUi.El, n: int, ok: bool) -> void:
 	var s := str(n); if n >= 1000: s = "%d,%03d" % [n / 1000, n % 1000]
-	l.words = s; l.tint = Color.WHITE if ok else Color("ff3300")
+	l.words = s; l.tint = Color.WHITE if ok else Color("ff1919")
 	if l.has_meta("coin"): return
 	l.set_meta("coin", true); _own(l, "horizontalAlignment", "RIGHT"); var c := EsoUi.add(root, l.get_parent(), l.name + "Coin", "Texture", {}, 18, 18, [{"point": "RIGHT", "relativeTo": String(l.name), "relativePoint": "RIGHT"}]); c.pic = EsoUi.picture("EsoUI/Art/Loot/icon_goldCoin_pressed.dds"); c.z_index = l.z_index
 	var a: Dictionary = l.anchors[0].duplicate(); a.offsetX = str(EsoUi.number(a.get("offsetX", 0)) - 22); l.place_at([a]); c.place_at([{"point": "LEFT", "relativeTo": String(l.name), "relativePoint": "RIGHT", "offsetX": 4}])
@@ -292,7 +292,7 @@ func _pages(j: Dictionary) -> void:
 		if shut_: k += 1; continue
 		for q in part[1]:
 			var on: bool = q.name == picked; var l := EsoUi.label(nav, "J_Q%d" % k, "ZoFontHeader", "ffffff" if on else "c5c29e", 270, "LEFT", [{"point": "TOPLEFT", "offsetX": 40, "offsetY": y}], q.name); k += 1; y += 28; l.mouse_filter = Control.MOUSE_FILTER_STOP; l.set_meta("click", true); l.z_index = 1000
-			l.clicked.connect(func(): picked = q.name; fill()); l.mouse_entered.connect(func(): l.tint = Color("e8dfaf") if q.name != picked else Color.WHITE); l.mouse_exited.connect(func(): l.tint = Color.WHITE if q.name == picked else Color("c5c29e"))
+			l.clicked.connect(func(): picked = q.name; fill()); l.mouse_entered.connect(func(): l.tint = Color("efebbe") if q.name != picked else Color.WHITE); l.mouse_exited.connect(func(): l.tint = Color.WHITE if q.name == picked else Color("c5c29e"))
 			if on and not q.done: var i := EsoUi.add(root, nav, "J_I%d" % k, "Texture", {}, 26, 26, [{"point": "RIGHT", "relativeTo": String(l.name), "relativePoint": "LEFT", "offsetX": -4}]); i.pic = EsoUi.picture("EsoUI/Art/Compass/quest_icon_assisted.dds")
 		k += 1
 	var one = null
@@ -341,7 +341,7 @@ func _lines() -> void:
 		var hd := EsoUi.label(nav, "C%dh%s" % [n, part[1]], "ZoFontHeader3", "ffffff" if part[2].call(line) else "c5c29e", 0, "LEFT", [{"point": "TOPLEFT", "offsetX": 52, "offsetY": y}], EsoUi.text(part[0])); hd.d.a.modifyTextType = "UPPERCASE"; crafts.append(hd); y += 42
 		for l in k.book.lines.keys().filter(part[2]):
 			var on: bool = l == line; var e := EsoUi.label(nav, "C%dl%d" % [n, l], "ZoFontHeader", "ffffff" if on else "c5c29e", 226, "LEFT", [{"point": "TOPLEFT", "offsetX": 60, "offsetY": y}], Skills.lines[l].name); e.z_index = 1000; crafts.append(e); y += 28
-			EsoUi.click(e, func(): line = l; down_by = 0; _lines()); e.mouse_entered.connect(func(): e.tint = Color("e8dfaf") if l != line else Color.WHITE); e.mouse_exited.connect(func(): e.tint = Color.WHITE if l == line else Color("c5c29e"))
+			EsoUi.click(e, func(): line = l; down_by = 0; _lines()); e.mouse_entered.connect(func(): e.tint = Color("efebbe") if l != line else Color.WHITE); e.mouse_exited.connect(func(): e.tint = Color.WHITE if l == line else Color("c5c29e"))
 		y += 14
 	var L: Dictionary = Skills.lines[line]; var xp: float = k.book.lines[line]; var rk := Skills.rank(xp, L.xp); craft.child("SkillInfoRank").words = str(rk); craft.child("SkillInfoName").words = L.name; _fill_xp(craft.child("SkillInfoXPBar"), xp, 0.0 if rk < 2 else L.xp[rk - 2], L.xp[rk - 1] if rk <= L.xp.size() else xp)
 	var list := []
@@ -371,7 +371,7 @@ func _skill_row(s: Dictionary, n: String, box: EsoUi.El, y: float, rk: int, k: S
 	if passive: words = EsoUi.text("SI_ABILITY_NAME_AND_UPGRADE_LEVELS", [words, int(has[0]) + 1 if has else 0, steps.size()])
 	var g_ := Skills.grown(s, has[1]) if has and not passive else 0
 	if g_: words += " " + ["I", "II", "III", "IV"][g_ - 1]; _fill_xp(bar_, has[1], s.grows[g_ - 1], s.grows[g_] if g_ < 4 else has[1]); if bar_.child("GlowContainer"): bar_.child("GlowContainer").visible = false
-	bar_.visible = g_ > 0; var nm := r.child("Name"); nm.words = words + ("" if not dead else "\n|c8a8870Does nothing here yet|r"); nm.tint = Color.WHITE if has else Color("c5c29e") if open_ else Color("4c4b41"); nm.place_at([{"point": "LEFT", "relativeTo": String(sl.name), "relativePoint": "RIGHT", "offsetX": 10, "offsetY": -10 if g_ else 0}])
+	bar_.visible = g_ > 0; var nm := r.child("Name"); nm.words = words + ("" if not dead else "\n|c8a8870Does nothing here yet|r"); nm.tint = Color.WHITE if has else Color("c5c29e") if open_ else Color("666666"); nm.place_at([{"point": "LEFT", "relativeTo": String(sl.name), "relativePoint": "RIGHT", "offsetX": 10, "offsetY": -10 if g_ else 0}])
 	var can_morph: bool = g_ == 4 and has[0] == 0 and s.forms.size() > 0; var can_more: bool = passive and has.size() > 0 and has[0] + 1 < steps.size() and rk >= steps[has[0] + 1].rank if has else open_
 	var inc := r.child("Increase"); inc.show_if(k.book.points > 0 and not dead and (can_morph or can_more))
 	if inc.visible: var art := "morph" if can_morph else "addPoints"; inc.d = inc.d.duplicate(); inc.d.p = inc.d.p.duplicate(); inc.d.p.Textures = {"normal": "EsoUI/Art/Progression/%s_up.dds" % art, "mouseOver": "EsoUI/Art/Progression/%s_over.dds" % art, "pressed": "EsoUI/Art/Progression/%s_down.dds" % art}; inc.queue_redraw(); EsoUi.click(inc, func(): _ask_morph(s) if can_morph else h.g.net.deed("learn", 0, "", str(id)))
@@ -402,7 +402,7 @@ func _ask_morph(s: Dictionary) -> void:
 	var a := EsoUi.make(root, "ZO_Skills_AbilitySlot", "MorphBase", morph); a.visible = true; a.place_at([{"point": "RIGHT", "relativeTo": "MorphTrack", "relativePoint": "LEFT"}]); a.child("Icon").pic = icon("s%d" % s.id)
 	for i in s.forms.size():
 		var f: Dictionary = s.forms[i]; var b := EsoUi.make(root, "ZO_Skills_AbilitySlot", "Morph%d" % i, morph); b.visible = true; b.place_at([{"point": "TOPLEFT" if i == 0 else "BOTTOMLEFT", "relativeTo": "MorphTrack", "relativePoint": "TOPRIGHT" if i == 0 else "BOTTOMRIGHT", "offsetX": -41, "offsetY": -10 if i == 0 else 10}]); b.child("Icon").pic = icon("s%d" % f.id); b.child("Icon").mouse_filter = Control.MOUSE_FILTER_IGNORE
-		EsoUi.label(morph, "MorphName%d" % i, "ZoFontGameLargeBold", "ffffff" if f.parts else "4c4b41", 150, "LEFT", [{"point": "LEFT", "relativeTo": "Morph%d" % i, "relativePoint": "RIGHT", "offsetX": 8}], f.name if f.parts else f.name + "\nDoes nothing here yet")
+		EsoUi.label(morph, "MorphName%d" % i, "ZoFontGameLargeBold", "ffffff" if f.parts else "666666", 150, "LEFT", [{"point": "LEFT", "relativeTo": "Morph%d" % i, "relativePoint": "RIGHT", "offsetX": 8}], f.name if f.parts else f.name + "\nDoes nothing here yet")
 		b.mouse_entered.connect(func(): _skill_tip(f, b)); b.mouse_exited.connect(func(): tip.show_if(false)); if f.parts: EsoUi.click(b, func(): h.g.net.deed("learn", i + 1, "", str(int(s.id))); _ask_morph({}); tip.show_if(false))
 	EsoUi.click(EsoUi.label(morph, "MorphNo", "ZoFontKeybindStripDescription", "c5c29e", 0, "CENTER", [{"point": "BOTTOM", "offsetY": -14}], EsoUi.text("SI_DIALOG_CANCEL")), func(): _ask_morph({}))
 # -- lock -----------------------------------------------------------------------------

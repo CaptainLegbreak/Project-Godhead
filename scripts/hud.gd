@@ -1,8 +1,8 @@
 class_name Hud extends Node
 ## The in-game display, built from ESO's own layouts (see eso_ui.gd): attribute bars, compass, reticle and prompt, target,
 ## action bar, quest tracker, announcements and conversation. main.gd owns the game; this only shows it.
-const SEEN := deg_to_rad(150)  ## how much of the horizon the compass covers (matched by eye)
-const POWER := {"Health": ["722323", "da3030"], "Magicka": ["003683", "4ec7f4"], "Stamina": ["016964", "04966c"]}  # health is in the game's files; the others are what two unrelated players' pictures agree on
+const AHEAD := 0.5524; const WIDE := 0.6  ## ESO's compass: a thing shows while it lies less than 56.5 degrees to a side, and stands as far from the middle as it lies to that side (the sine, not the angle)
+const POWER := {"Health": ["722323", "da3030"], "Magicka": ["002f82", "52d7ff"], "Stamina": ["006666", "009966"]}  # the program's own
 var win: Windows; var g: Node3D; var all: EsoUi.El; var hidden := []; var root := EsoUi.Root.new(); var bars := {}; var compass: EsoUi.El; var face: Control; var over: EsoUi.El; var ret: EsoUi.El; var target: EsoUi.El; var open := 0.0; var eye := 0.0; var hit := 0.0
 var track: EsoUi.El; var lines: Array = []; var said := {}; var big: EsoUi.El; var chat: EsoUi.El; var options: Array = []; var slots := []; var aim: Creature; var goal_was := ""; var under := ""
 func build(cl: CanvasLayer, game: Node3D) -> void:
@@ -177,7 +177,7 @@ func _menu() -> void:
 		if q[0] == "SI_GAME_MENU_LOGOUT" and g.arg("front") == "": continue
 		var l := EsoUi.label(root, "MenuItem%d" % i, "ZoFontHeader3", "c5c29e", 224, "LEFT", [{"point": "LEFT", "offsetX": 35, "offsetY": -60 + i * 42}]); l.words = EsoUi.text(q[0]).to_upper(); l.visible = false; EsoUi.click(l, q[1]); l.z_index = 3000
 		if q[0] == "SI_AUDIO_OPTIONS_MASTER_VOLUME": loud = l; l.words = _loud()
-		l.mouse_entered.connect(func(): l.tint = Color("e8dfaf")); l.mouse_exited.connect(func(): l.tint = Color("c5c29e")); i += 1
+		l.mouse_entered.connect(func(): l.tint = Color("efebbe")); l.mouse_exited.connect(func(): l.tint = Color("c5c29e")); i += 1
 ## One click quieter, and round again.
 var loud: EsoUi.El
 func _loud() -> String: return "%s  %d%%" % [EsoUi.text("SI_AUDIO_OPTIONS_MASTER_VOLUME").to_upper(), roundi(Sound.loudness() * 100)]
@@ -198,7 +198,7 @@ func _input(e: InputEvent) -> void:
 # -- compass --------------------------------------------------------------------------
 func _draw_compass() -> void:
 	var w := face.size.x; var h := face.size.y; var p: Player = g.player; var here := p.global_position; under = ""; var near := 14.0
-	var at := func(a: float) -> float: return wrapf(a + p.yaw, -PI, PI) / SEEN * w + w / 2
+	var at := func(a: float) -> float: var q := wrapf(a + p.yaw, -PI, PI); return sin(q) * WIDE * w + w / 2 if cos(q) >= AHEAD else signf(q) * 9999.0
 	var dim := func(x: float) -> float: return clampf(minf(x, w - x) / 40.0, 0, 1)
 	var f := EsoUi.font("ZoFontHeader4")
 	for q in [["SI_COMPASS_NORTH_ABBREVIATION", 0.0], ["SI_COMPASS_EAST_ABBREVIATION", PI / 2], ["SI_COMPASS_SOUTH_ABBREVIATION", PI], ["SI_COMPASS_WEST_ABBREVIATION", -PI / 2]]:
@@ -246,7 +246,7 @@ func _process(dt: float) -> void:
 		target.child("Name").words = foe.title
 		for n in ["BarLeft", "BarRight"]: target.child(n).value = foe.hp / foe.max_hp; target.child(n + "Gloss").value = foe.hp / foe.max_hp
 	var ask: Array = g.prompt(); var it := ret.child("Interact"); it.show_if(not ask.is_empty())
-	if ask: ret.child("InteractContext").words = ask[0]; it.child("KeybindButton").child("NameLabel").words = ask[1]; it.child("KeybindButton").child("NameLabel").tint = Color("ff3300") if ask[1].begins_with("Steal") or ask[1].begins_with("Pickpocket") or ask[0] == "Safebox" else Color("c5c29e"); it.child("KeybindButton").child("KeyLabel").show_if(ask.size() < 3 or ask[2] != ""); it.child("AdditionalInfo").words = ask[3] if ask.size() > 3 else ""; it.child("AdditionalInfo").tint = Color("2dc50e") if ask.size() > 4 and ask[4] else Color.WHITE
+	if ask: ret.child("InteractContext").words = ask[0]; it.child("KeybindButton").child("NameLabel").words = ask[1]; it.child("KeybindButton").child("NameLabel").tint = Color("ff1919") if ask[1].begins_with("Steal") or ask[1].begins_with("Pickpocket") or ask[0] == "Safebox" else Color("c5c29e"); it.child("KeybindButton").child("KeyLabel").show_if(ask.size() < 3 or ask[2] != ""); it.child("AdditionalInfo").words = ask[3] if ask.size() > 3 else ""; it.child("AdditionalInfo").tint = Color("2adc22") if ask.size() > 4 and ask[4] else Color.WHITE
 	open = move_toward(open, 15.0 if ask or foe and foe.hostile else 0.0, dt * 160); ret.child("Reticle").uv = Rect2(floorf(open) / 16, 0, 1 / 16.0, 1); ret.child("Reticle").queue_redraw(); ret.child("Reticle").show_if(not p.crouch)
 	hit = maxf(0, hit - dt / 0.75); ret.child("Reticle").tint = Color.WHITE.lerp(Color.RED, hit)
 	# the sneaking eye: shut when hidden, wide open when they are after you

@@ -5,8 +5,8 @@ class_name EsoUi
 ## The layout language: controls sit in a tree, take defaults from templates ("inherits"), and are placed by one or two anchors
 ## that tie a point of theirs to a point of another control. Two anchors stretch. Drawing order is tier, then layer, then level.
 static var dir := ""; static var index := {}; static var _files := {}; static var _pics := {}; static var _fonts := {}; static var _plain := {}
-## The program's own colours. The text ones are what addons print; the attribute bars' blue and green are matched by eye.
-const COLORS := {"CHATTER_NPC": "ffffff", "NORMAL": "c5c29e", "SELECTED": "ffffff", "HIGHLIGHT": "e8dfaf", "DISABLED": "4c4b41", "CONTRAST": "e0d9a8", "SECOND_CONTRAST": "a5ebef", "FAILED": "ff3300", "SUCCEEDED": "2dc50e", "DEFAULT_TEXT": "c5c29e", "VALUE": "ffffff", "HINT": "8a8870"}
+## The program's own text colours, by the names its layouts use.
+const COLORS := {"HIGHLIGHT": "efebbe", "NORMAL": "c5c29e", "DISABLED": "666666", "SELECTED": "ffffff", "BODY": "c5c29e", "BLADE": "c5c29e", "BLADE_HIGHLIGHT": "ffffff", "TOOLTIP_DEFAULT": "c5c29e", "TOOLTIP_INSTRUCTIONAL": "c5c29e", "CONTEXT_HIGHLIGHT": "ffffff", "SUCCEEDED": "2adc22", "FAILED": "ff1919", "HINT": "88947e", "CHATTER_NPC": "ffffff", "CHATTER_PLAYER_OPTION": "c5c29e", "CONTRAST": "c5c29e", "SECOND_CONTRAST": "76bcc3", "SUBTLE": "6b613b", "VALUE": "76bcc3", "DEFAULT_TEXT": "afafaf", "GAMEPAD_CATEGORY_HEADER": "8a856e", "GAMEPAD_TERTIARY": "5f5c4b", "ANNOUNCEMENTS": "76bcc3", "SECOND_SELECTED": "76bcc3"}
 static func ready(cache: String) -> bool:
 	if dir: return true
 	if not FileAccess.file_exists(cache + "/ui/index.json"): return false

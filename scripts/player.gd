@@ -4,6 +4,20 @@ var yaw := 0.0; var pitch := -0.2; var fly := false; var hp := 100.0; var max_hp
 # Speeds in metres a second. The game's own clips fit one base speed of 6.71: walk 30%, run 100%, sprint 140%, sneak 60%.
 const RUN := 6.7; const SPRINT := 9.4; const SNEAK := 4.0
 const ROLL := 34.0; const HINT := 0.15  ## stamina for a dodge; before that a press may still be a tap
+const NEAREST := 2.0  ## The camera as in ESO: 2 to 10 metres behind, 2.5 at first, half a metre for a notch of the wheel; nearer than 2 is through one's own eyes. It sees 50 degrees high
+## and stands beside the shoulder, the less the further back, and a little higher the further back: [metres behind, to the side, up].
+const BESIDE := [[2.0, 0.95, -0.1], [5.0, 0.8, 0.2], [6.0, 0.75, 0.27], [10.0, 0.1, 0.55]]
+func _beside() -> void:
+	var z := arm.spring_length; var q := Vector2.ZERO; var was: Array = BESIDE[0]
+	for n: Array in BESIDE:
+		if z >= n[0]: q = Vector2(n[1], n[2])
+		elif z > was[0]: q = Vector2(was[1], was[2]).lerp(Vector2(n[1], n[2]), (z - was[0]) / (n[0] - was[0])); break
+		else: break
+		was = n
+	if z >= NEAREST:  # a wall close by
+		var side := pivot.global_basis.x; var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pivot.global_position, pivot.global_position + side * (q.x + 0.25), 1, [get_rid()]))
+		if h: q.x = maxf(0, pivot.global_position.distance_to(h.position) - 0.25)
+	arm.position = arm.position.lerp(Vector3(q.x, q.y, 0), 0.3)
 var full := 0.95  ## seconds until a heavy attack is ready, which depends on the weapon
 var mana := 100.0; var max_mg := 100.0; var ult := 0.0; var ward := 0.0; var haste := 1.0; var casting := 0.0; var spell := ""; var going := {}; var skills: Skills
 var stamina := 100.0; var winded := false; var spent := false; var sprinting := false; var guard := false; var rolling := 0.0; var rolled := 99.0; var rolls := 0; var roll_dir := Vector3.BACK; var pressing := false; var charge := -1.0; var blow := "Attack"
@@ -46,15 +60,15 @@ func _ready() -> void:
 	var cs := CollisionShape3D.new(); var c := CapsuleShape3D.new(); c.radius = 0.35; c.height = 1.8; cs.shape = c; cs.position.y = 0.9; add_child(cs)
 	var m := CapsuleMesh.new(); m.radius = 0.35; m.height = 1.8; body.mesh = m; body.position.y = 0.9
 	var mt := StandardMaterial3D.new(); mt.albedo_color = Color("6b4fa0"); body.material_override = mt; add_child(body)
-	pivot.position.y = 1.7; add_child(pivot); arm = SpringArm3D.new(); arm.spring_length = 4.5; arm.add_excluded_object(get_rid()); pivot.add_child(arm)
-	cam = Camera3D.new(); cam.far = 3000; cam.fov = 65; arm.add_child(cam); lens.top_level = true; lens.far = 3000; lens.cull_mask = 0xFFFFF & ~2; lens.attributes = CameraAttributesPractical.new(); add_child(lens); floor_max_angle = deg_to_rad(52); floor_snap_length = 0.5
+	pivot.position.y = 1.7; add_child(pivot); arm = SpringArm3D.new(); arm.spring_length = NEAREST + 0.5; arm.add_excluded_object(get_rid()); pivot.add_child(arm)
+	cam = Camera3D.new(); cam.far = 3000; cam.fov = 50; arm.add_child(cam); lens.top_level = true; lens.far = 3000; lens.cull_mask = 0xFFFFF & ~2; lens.attributes = CameraAttributesPractical.new(); add_child(lens); floor_max_angle = deg_to_rad(52); floor_snap_length = 0.5
 func _unhandled_input(e: InputEvent) -> void:
 	if view: return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= e.relative.x * 0.003; pitch = clampf(pitch - e.relative.y * 0.003, -1.4, 1.2)
+		yaw -= e.relative.x * 0.003; pitch = clampf(pitch - e.relative.y * 0.003, -1.4923, 1.3352)
 	elif e is InputEventMouseButton and e.pressed:
-		if e.button_index == MOUSE_BUTTON_WHEEL_UP: arm.spring_length = maxf(1.5, arm.spring_length - 0.6)
-		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: arm.spring_length = minf(14, arm.spring_length + 0.6)
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP: arm.spring_length = 0.0 if arm.spring_length <= NEAREST else maxf(NEAREST, arm.spring_length - 0.5)
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: arm.spring_length = clampf(arm.spring_length + 0.5, NEAREST, 10.0)
 		elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		elif e.button_index == MOUSE_BUTTON_LEFT: press()
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and pressing: release()
@@ -64,7 +78,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.keycode == KEY_C: crouch = not crouch
 		elif e.keycode == KEY_V: roll(_wish())
 		elif e.physical_keycode in ROLL_KEYS:  # twice the same direction quickly
-			var now := Time.get_ticks_msec(); if now - tap.get(e.physical_keycode, -9999) < 260: roll(_wish()); tap.clear()
+			var now := Time.get_ticks_msec(); if now - tap.get(e.physical_keycode, -9999) < 185: roll(_wish()); tap.clear()
 			else: tap = {e.physical_keycode: now}
 		elif e.keycode == KEY_Z and arms: arms.ready_up(not arms.drawn); armed = 8.0 if arms.drawn else 0.0
 func _wish() -> Vector3:
@@ -182,7 +196,7 @@ func _physics_process(dt: float) -> void:
 	swing -= dt; casting -= dt; rolling -= dt; rolled += dt; body.position.z = -0.35 * maxf(0, swing - 0.3); body.rotation.x = -PI / 2 if hp <= 0 else 0.0
 	if hp <= 0: busy = ""; pending = -1; pressing = false; rolling = 0; _uncharge()
 	if hp <= 0: sprinting = false; _show("Death"); velocity = Vector3(0, velocity.y - 18 * dt, 0); move_and_slide(); return
-	pivot.rotation = Vector3(pitch, yaw, 0)
+	pivot.rotation = Vector3(pitch, yaw, 0); _beside()
 	if pending > 0:
 		pending -= dt
 		if pending <= 0 and not pressing: attack()

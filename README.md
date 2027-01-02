@@ -35,10 +35,10 @@ The Body and Face pages (`scripts/chooser.gd`): `tools/export_looks.py` reads ea
 sliders from the data tables, 690 things and about 140 MB; `scripts/looks.gd` puts a body together from them as it is asked for, and packs a whole
 appearance into some 60 letters that the server keeps and sends to other players. Names, order and corners of the triangles follow the game's layouts
 and its language files, checked against players' pictures of several years. Padlocks keep a value when Randomize is pressed.
-Ours: which of ESO's 886 skies hangs over that field (185, the only one with clouds as new as the field), its hour, and where its sun stands and how strong it is (all after that picture), where exactly the figure stands, which skin picture goes with which build, and the mix of build and face poses.
+Ours: which of ESO's 886 skies hangs over that field (185, the only one with clouds as new as the field), how strong its sun is (both after that picture; its clock stands at 13:13:13 in ESO's settings, and the sun follows from that), where exactly the figure stands, which skin picture goes with which build, and the mix of build and face poses.
 Missing: voices, mounts and pets on the select screen (ESO shows the character's own; the rule is above), trying on gear while creating, add-ons and the cinematic in its menu.
-`--pages=body,face` limits `--frontshot` to some pictures. Matched by eye, because the program keeps them inside itself: the magicka and stamina
-colours, some text colours, and how much of the horizon the compass shows.
+`--pages=body,face` limits `--frontshot` to some pictures. Bar colours, text colours and what the compass shows (56.5 degrees to each side,
+spaced by the sine of the angle) are the program's own.
 
 ## ESO's own interface code and players' addons (experimental)
 
@@ -289,7 +289,9 @@ skies; the blur of what is far away on the character screens is our own value. W
 distortion and the glass-like effect materials.
 
 - A game day lasts 20955 seconds, like the real one. `--hour=12` holds the clock.
-- Our own choices, not the game's: the sun's path, how fast the clouds drift, the ripples on the water, and extra general light in caves until lamps are lights.
+- The sun's path is ESO's: a circle 65 degrees high at noon, 15 below the ground at midnight; full day while it is above 45 degrees, dusk and dawn between 30 and 5, full night from 10 below. Its light comes from higher up than the sun itself.
+- The camera is ESO's: 2 to 10 metres behind (2.5 at first), half a metre a notch, then through one's own eyes; 50 degrees high; beside the shoulder, the less the further back. Twice the same key within 185 ms is a dodge.
+- Our own choices, not the game's: how fast the clouds drift, the ripples on the water, and extra general light in caves until lamps are lights.
 - Colours are shown as they are, without a film curve, and haze adds its light and hides only the share ESO names: both checked against players' pictures.
 - ESO's simplest pictures (DXT1) can have holes, which Vulkan would paint black in Godot. `tools/cutouts.py FOLDER` gives them a real see-through part; the exporters do it themselves.
 - A sky's haze has a start, an end, how much it hides, and a lower and an upper edge, in that order. Until January 2027 the last three were mixed up here, so every sky was too hazy high up.
@@ -300,5 +302,5 @@ distortion and the glass-like effect materials.
 - Some models carry others: a portal's frame its swirl, for one. `tools/attached.py` finds them, and `tools/export_world.py` puts them in their places.
 - Before anything is added that the real game has: look for it in the game's code and tables first, and do what they do. Only what the real server would send may be made up.
 - Judge looks with Forward+, not with OpenGL: the latter adds lights up differently and hides such faults.
-- People and creatures get the game's light but not yet their surface-detail and shine pictures. Weather and dyes are not done.
+- People and creatures get the game's light but not yet their surface-detail and shine pictures. Weather, the two moons and dyes are not done. ESO works out its weather in the client, from the clock: a region has four kinds, each with a likelihood, and there is a new draw every hour of the game.
 - It draws with Forward+ and falls back to OpenGL on graphics cards without Vulkan.

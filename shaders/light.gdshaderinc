@@ -1,5 +1,6 @@
 // Amaranth's own lighting, written to give the same result as the real game's light. Values come from each world's sky data (scripts/sky.gd).
 global uniform vec3 eso_sun_dir;   // towards the sun
+global uniform vec3 eso_light_dir; // towards where its light comes from: higher up than the sun itself
 global uniform vec3 eso_sky;       // colour of light from above, strength included
 global uniform vec3 eso_ground;    // colour of light from below
 global uniform vec3 eso_sun;       // the sun itself, strength included; most things get it from the engine instead

@@ -38,7 +38,7 @@ void fragment() {
 	vec3 up = normalize((INV_VIEW_MATRIX * vec4(bend, 0.0)).xyz + vec3(0.0, 1.0, 0.0)); vec3 eye = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz; float far = length(VERTEX);
 	vec4 p = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depths, SCREEN_UV).r, 1.0); float gap = max(VERTEX.z - p.z / p.w, 0.0);
 	ALBEDO = vec3(0.0); ROUGHNESS = 1.0; SPECULAR = 0.0; IRRADIANCE = vec4(0.0, 0.0, 0.0, 1.0); RADIANCE = vec4(0.0, 0.0, 0.0, 1.0); v_spec = vec3(0.0); v_gloss = 0.0;
-	EMISSION = c.rgb * (around(up) + eso_sun * spread(dot(up, eso_sun_dir)));
+	EMISSION = c.rgb * (around(up) + eso_sun * spread(dot(up, eso_light_dir)));
 	ALPHA = c.a * fade * (1.0 - exp(-0.1 * c.a * gap)) * sqrt(abs(dot(n, VIEW))) * smoothstep(0.0, 50.0, far);
 	FOG = fog_at(-eye, far);
 }

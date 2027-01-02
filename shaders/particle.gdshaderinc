@@ -39,7 +39,7 @@ void vertex() {
 	vec2 in_ = mix(part.xy, part.zw, UV); vec2 inner = clamp(in_, 0.004, 0.996); next_uv = (vec2(mod(f1, grid.x), floor(f1 / grid.x)) + inner) / grid; UV = (vec2(mod(f, grid.x), floor(f / grid.x)) + inner) / grid;
 	vec3 from_eye = at - CAMERA_POSITION_WORLD; mist = fog_at(normalize(from_eye), length(from_eye));
 	COLOR = (k < when.x ? mix(c0, c1, k / max(when.x, 0.001)) : k < when.y ? mix(c1, c2, (k - when.x) / max(when.y - when.x, 0.001)) : mix(c2, c3, (k - when.y) / max(1.0 - when.y, 0.001))) * hue;
-	COLOR.rgb *= bright * (lit.x * around(vec3(0.0, 1.0, 0.0)) + lit.y * eso_sun / PI * spread(eso_sun_dir.y) + clamp(1.0 - lit.x - lit.y, 0.0, 1.0));
+	COLOR.rgb *= bright * (lit.x * around(vec3(0.0, 1.0, 0.0)) + lit.y * eso_sun / PI * spread(eso_light_dir.y) + clamp(1.0 - lit.x - lit.y, 0.0, 1.0));
 	COLOR.a *= 1.0 - smoothstep(seen * 0.8, seen, distance(at, CAMERA_POSITION_WORLD));
 }
 void fragment() {

@@ -29,7 +29,7 @@ def main(src,out,tx=0,tz=0,wx=4,wz=5):
     L=json.load(open(src+'/lights.json'));L['lights']=[dict(l,pos=[round(float(v),2) for v in np.array(l['pos'])-at]) for l in L['lights'] if all(-40<l['pos'][i]-at[i]<m*100+40 for i,m in((0,wx),(2,wz)))];files(L['lights']);json.dump(L,open(out+'/lights.json','w'))
     H=[h for h in json.load(open(src+'/holes.json')) if tx<=h[0]//64<tx+wx and tz<=h[1]//64<tz+wz];json.dump([[h[0]-tx*64,h[1]-tz*64]+h[2:] for h in H],open(out+'/holes.json','w'))
     for k in('ground','under','sky'):files(w.get(k))
-    w.update(sea_level=80.0,stand=[155.33,493.61,11.66],hour=12,sun=[217,25,58,0.5],lay={'3006755':[0.4352,0.3742]},clouds_from=0.321)   # water where its waterfalls foam; the figure, the ground's pattern, where the clouds begin and the sun (from the north, height in the sky, height as a light, share of its strength) measured in a picture of the real screen
+    w.update(sea_level=80.0,stand=[155.33,493.61,11.66],hour=13.2203,sun_part=0.5,lay={'3006755':[0.4352,0.3742]},clouds_from=0.321)   # water where its waterfalls foam; the figure, the ground's pattern, where the clouds begin and the share of the sun's strength measured in a picture of the real screen; its clock stands at 13:13:13 in ESO's own settings (table 174)
     w.update(nx=wx,nz=wz,width=wx*100,height=wz*100,models=M,places=[],objects=len(o));json.dump(w,open(out+'/world.json','w'));shutil.copy(src+'/around.rgbah',out);n=0
     if os.path.exists(src+'/effects.json'):shutil.copy(src+'/effects.json',out)
     for t in tex:
