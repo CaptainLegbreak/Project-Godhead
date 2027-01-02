@@ -1,0 +1,8 @@
+{
+ "items": {"lockpick": {"name": "Lockpick", "kind": "tool", "value": 1, "text": "Used to open many locked chests and doors. Expended upon use."}, "heal": {"name": "Sip of Health", "kind": "potion", "value": 1, "health": 45, "text": "Restores 45 health."}, "vigor": {"name": "Sip of Stamina", "kind": "potion", "value": 1, "stamina": 60, "text": "Restores 60 stamina."}, "spark": {"name": "Sip of Magicka", "kind": "potion", "value": 1, "magicka": 45, "text": "Restores 45 magicka."},
+  "simplebait": {"name": "Simple Bait", "kind": "bait", "value": 1, "text": "General fishing Bait"}},
+ "starter": {"lockpick": 5, "heal": 2},
+ "loot": {},
+ "locks": [{"name": "Simple", "weight": 45, "seconds": 25, "force": 15, "xp": 50}, {"name": "Intermediate", "weight": 30, "seconds": 20, "force": 10, "xp": 80}, {"name": "Advanced", "weight": 18, "seconds": 15, "force": 5, "xp": 130}, {"name": "Master", "weight": 7, "seconds": 12, "force": 0, "xp": 220}],
+ "wares": {"Alchemist": ["heal", "vigor", "spark"], "Grocer": ["lockpick", "simplebait"], "Merchant": ["lockpick", "simplebait"], "Trader": ["lockpick"], "Blacksmith": [], "Weaponsmith": [], "Armorer": [], "Clothier": [], "Tailor": [], "Leatherworker": [], "Carpenter": [], "Enchanter": [], "Brewer": []}
+}

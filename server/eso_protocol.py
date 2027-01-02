@@ -19,7 +19,6 @@ network/frame path). This module is the server-side counterpart: it both reads
 CAVEAT: the inner message *envelope* is from a 2014 known-plaintext reference; it is
 not yet validated against a live retail decrypted frame. Structure is the transferable part.
 """
-import struct
 import zlib
 
 NS_VERSION = 0x0001  # constant marker at envelope offset +0x04

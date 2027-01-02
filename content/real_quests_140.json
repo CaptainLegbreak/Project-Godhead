@@ -1,0 +1,492 @@
+{
+ "world": 140,
+ "about": "Bal Foyen: see real_quests.json. The order of the steps is told by the words of ESO's own journal.",
+ "later": [],
+ "voices": {},
+ "quests": [
+  {
+   "id": "q4023",
+   "quest": 4023,
+   "offer": 4448,
+   "giver": 24277,
+   "hello": false,
+   "needs": "q3991",
+   "last": 16458,
+   "stages": [
+    {
+     "kind": "visit",
+     "step": 16177,
+     "goals": [
+      17974
+     ],
+     "radius": 14
+    },
+    {
+     "kind": "use",
+     "step": 16178,
+     "goals": [
+      18009
+     ],
+     "verb": "Read",
+     "object": 7317
+    },
+    {
+     "kind": "talk",
+     "step": 16179,
+     "goals": [
+      17976
+     ],
+     "npc": 25126,
+     "lines": [
+      15091,
+      15296
+     ],
+     "hello": true
+    },
+    {
+     "kind": "talk",
+     "step": 16207,
+     "goals": [
+      17977
+     ],
+     "npc": 25129,
+     "lines": [
+      15093,
+      15297
+     ],
+     "hello": true
+    },
+    {
+     "kind": "visit",
+     "step": 16441,
+     "goals": [
+      23688
+     ],
+     "radius": 7
+    },
+    {
+     "kind": "visit",
+     "step": 16442,
+     "goals": [
+      23689
+     ],
+     "radius": 7
+    },
+    {
+     "kind": "use",
+     "step": 16073,
+     "goals": [
+      17847,
+      17848
+     ],
+     "verb": "Light",
+     "names": [
+      7206,
+      7217
+     ]
+    },
+    {
+     "kind": "visit",
+     "step": 16458,
+     "goals": [
+      18315
+     ],
+     "radius": 12
+    }
+   ],
+   "end": 5491
+  },
+  {
+   "id": "q4041",
+   "quest": 4041,
+   "offer": 4483,
+   "giver": 25110,
+   "needs": "q4023",
+   "bars": [
+    "q4028",
+    "q4026"
+   ],
+   "last": 16176,
+   "stages": [],
+   "end": [
+    {
+     "npc": 25080,
+     "end": 5519
+    },
+    {
+     "npc": 24931,
+     "end": 5520
+    }
+   ]
+  },
+  {
+   "id": "q4028",
+   "quest": 4028,
+   "offer": 4467,
+   "giver": 25080,
+   "hello": false,
+   "needs": "q4041",
+   "bars": [
+    "q4026"
+   ],
+   "last": 16108,
+   "stages": [
+    {
+     "kind": "use",
+     "step": 16099,
+     "goals": [
+      17872
+     ],
+     "verb": "Remove",
+     "object": 7286
+    },
+    {
+     "kind": "talk",
+     "step": 16100,
+     "goals": [
+      17947
+     ],
+     "npc": 25090,
+     "hello": true
+    },
+    {
+     "kind": "visit",
+     "step": 16101,
+     "goals": [
+      22043
+     ],
+     "radius": 12
+    },
+    {
+     "kind": "kill",
+     "step": 16102,
+     "goals": [
+      45304
+     ],
+     "kin": "dockwave",
+     "count": 3,
+     "near": [
+      508,
+      594
+     ]
+    },
+    {
+     "kind": "visit",
+     "step": 16103,
+     "goals": [
+      17949
+     ],
+     "radius": 8
+    },
+    {
+     "kind": "talk",
+     "step": 16162,
+     "goals": [
+      18339
+     ],
+     "npc": 25094,
+     "lines": [
+      15340
+     ],
+     "hello": true
+    },
+    {
+     "kind": "visit",
+     "step": 16109,
+     "goals": [
+      17881
+     ],
+     "radius": 9
+    },
+    {
+     "kind": "talk",
+     "step": 16104,
+     "goals": [
+      17877
+     ],
+     "npc": 25167,
+     "lines": [
+      15129
+     ],
+     "hello": true
+    },
+    {
+     "kind": "visit",
+     "step": 16105,
+     "goals": [
+      42050
+     ],
+     "radius": 6
+    },
+    {
+     "kind": "talk",
+     "step": 16286,
+     "goals": [
+      18350
+     ],
+     "npc": 25166,
+     "lines": [
+      15376
+     ],
+     "hello": true
+    },
+    {
+     "kind": "kill",
+     "step": 16106,
+     "goals": [
+      17879
+     ],
+     "kin": "vette",
+     "count": 1,
+     "near": [
+      437.5,
+      464.3
+     ]
+    },
+    {
+     "kind": "visit",
+     "step": 16107,
+     "goals": [
+      22044
+     ],
+     "radius": 8
+    }
+   ],
+   "end": [
+    {
+     "npc": 25210,
+     "end": 5501
+    }
+   ]
+  },
+  {
+   "id": "q4026",
+   "quest": 4026,
+   "offer": 4530,
+   "giver": 25708,
+   "hello": false,
+   "needs": "q4023",
+   "bars": [
+    "q4028"
+   ],
+   "last": 16086,
+   "givers": [
+    {
+     "npc": 24931,
+     "lines": [
+      14963
+     ],
+     "needs": "q4041"
+    }
+   ],
+   "stages": [
+    {
+     "kind": "talk",
+     "step": 16511,
+     "goals": [
+      18338
+     ],
+     "npc": 24931,
+     "lines": [
+      15339,
+      15344
+     ]
+    },
+    {
+     "kind": "visit",
+     "step": 16319,
+     "goals": [
+      18118
+     ],
+     "radius": 8,
+     "say": "Defend Fort Zeren"
+    },
+    {
+     "kind": "visit",
+     "step": 16470,
+     "goals": [
+      18285
+     ],
+     "radius": 10
+    },
+    {
+     "kind": "kill",
+     "step": 16471,
+     "goals": [
+      45303
+     ],
+     "kin": "fortwave",
+     "count": 3,
+     "near": [
+      479,
+      1132.8
+     ]
+    },
+    {
+     "kind": "talk",
+     "step": 16472,
+     "goals": [
+      18286
+     ],
+     "npc": 25169,
+     "lines": [
+      15317
+     ],
+     "hello": true
+    },
+    {
+     "kind": "kill",
+     "step": 16094,
+     "goals": [
+      17964
+     ],
+     "kin": "emax",
+     "count": 1,
+     "near": [
+      459.3,
+      1259.3
+     ]
+    }
+   ],
+   "end": 5496
+  },
+  {
+   "id": "q4022",
+   "quest": 4022,
+   "offer": 4447,
+   "giver": 24903,
+   "hello": false,
+   "last": 16067,
+   "stages": [
+    {
+     "kind": "use",
+     "step": 16070,
+     "goals": [
+      17843,
+      17844,
+      17887
+     ],
+     "verb": "Talk",
+     "names": [
+      7286,
+      7286,
+      7286
+     ],
+     "who_at": [
+      {
+       "goal": 17843,
+       "npc": 24904,
+       "lines": [
+        14952
+       ]
+      },
+      {
+       "goal": 17844,
+       "npc": 24905,
+       "lines": [
+        14954
+       ]
+      },
+      {
+       "goal": 17887,
+       "npc": 24968,
+       "lines": [
+        14972
+       ]
+      }
+     ]
+    }
+   ],
+   "end": [
+    {
+     "npc": 25044,
+     "end": 5490
+    }
+   ]
+  },
+  {
+   "id": "q4024",
+   "quest": 4024,
+   "offer": 4449,
+   "giver": 25052,
+   "hello": false,
+   "last": 16069,
+   "stages": [
+    {
+     "kind": "use",
+     "step": 16082,
+     "goals": [
+      17858,
+      35354,
+      35355
+     ],
+     "verb": "Use",
+     "item": 2972,
+     "look": "guar"
+    }
+   ],
+   "end": 5492
+  },
+  {
+   "id": "q4038",
+   "quest": 4038,
+   "offer": 4477,
+   "giver": 25303,
+   "hello": false,
+   "last": 16135,
+   "stages": [
+    {
+     "kind": "use",
+     "step": 16161,
+     "goals": [
+      17943
+     ],
+     "verb": "Throw",
+     "item": 2984
+    }
+   ],
+   "end": 5508
+  },
+  {
+   "id": "q4067",
+   "quest": 4067,
+   "offer": 4523,
+   "giver": 25622,
+   "last": 16480,
+   "stages": [
+    {
+     "kind": "talk",
+     "step": 16478,
+     "goals": [
+      18299
+     ],
+     "npc": 25623,
+     "lines": [
+      15322,
+      15323
+     ],
+     "hello": true
+    },
+    {
+     "kind": "kill",
+     "step": 16479,
+     "goals": [
+      18300
+     ],
+     "kin": "rabidhound",
+     "count": 1,
+     "near": [
+      669.7,
+      707.2
+     ]
+    }
+   ],
+   "end": [
+    {
+     "npc": 25654,
+     "end": 5589
+    }
+   ]
+  }
+ ]
+}

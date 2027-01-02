@@ -1,0 +1,653 @@
+{
+ "lugolg": {
+  "npc": 40527
+ },
+ "areshu": {
+  "npc": 40526
+ },
+ "vilgis": {
+  "npc": 40518
+ },
+ "safir": {
+  "npc": 24979
+ },
+ "donallir": {
+  "npc": 40432
+ },
+ "bivala": {
+  "npc": 40504
+ },
+ "romehdi": {
+  "npc": 51601
+ },
+ "tangarion": {
+  "npc": 40434
+ },
+ "tohrad": {
+  "npc": 40524
+ },
+ "vaifa": {
+  "npc": 40449
+ },
+ "hirume": {
+  "npc": 40439
+ },
+ "karnellas": {
+  "npc": 40569
+ },
+ "zessura": {
+  "npc": 50625
+ },
+ "player": {
+  "sex": "M",
+  "skin_file": 136971,
+  "hair": 1854,
+  "hair_tint": [
+   0.28,
+   0.18,
+   0.11
+  ],
+  "wear": [
+   3046,
+   3047,
+   3126,
+   3048
+  ],
+  "race": "Altmer",
+  "face": "Average",
+  "build": "Athletic",
+  "skin_tint": [
+   1,
+   0.94,
+   0.74
+  ]
+ },
+ "rana": {
+  "npc": 24609,
+  "pose": 24277
+ },
+ "seyne": {
+  "npc": 24599,
+  "pose": 24318
+ },
+ "mathor": {
+  "npc": 24272
+ },
+ "tillrani": {
+  "npc": 24594,
+  "pose": 24327
+ },
+ "littrek": {
+  "npc": 24368
+ },
+ "denskar": {
+  "npc": 24370
+ },
+ "aera": {
+  "npc": 24369
+ },
+ "trynhild": {
+  "npc": 24362
+ },
+ "maesa": {
+  "npc": 24361
+ },
+ "linnea": {
+  "npc": 51204
+ },
+ "majolrun": {
+  "npc": 51205
+ },
+ "tiredir": {
+  "npc": 51203
+ },
+ "vidusil": {
+  "npc": 54566
+ },
+ "biiri": {
+  "npc": 55044
+ },
+ "nettanir": {
+  "npc": 51206
+ },
+ "didrika": {
+  "npc": 54789
+ },
+ "groken": {
+  "npc": 25803
+ },
+ "hadarre": {
+  "npc": 51917
+ },
+ "hroi": {
+  "npc": 25802
+ },
+ "sjarla": {
+  "npc": 25826
+ },
+ "maralthon": {
+  "npc": 51198
+ },
+ "eiman": {
+  "npc": 24489
+ },
+ "rolunda": {
+  "npc": 24600
+ },
+ "halmaera": {
+  "npc": 24595,
+  "pose": 24387
+ },
+ "darj": {
+  "npc": 24359
+ },
+ "runsinwild": {
+  "npc": 24641,
+  "pose": 24336
+ },
+ "liezl": {
+  "npc": 56526
+ },
+ "ciryelda": {
+  "npc": 83923
+ },
+ "dastas": {
+  "npc": 76577
+ },
+ "guard_m": {
+  "npc": 62969
+ },
+ "guard_f": {
+  "npc": 62968
+ },
+ "brigand_m": {
+  "npc": 24431
+ },
+ "brigand_f": {
+  "npc": 24432
+ },
+ "deadeye": {
+  "npc": 24395
+ },
+ "molla": {
+  "npc": 25176
+ },
+ "hoknir": {
+  "npc": 24261
+ },
+ "shalidor": {
+  "npc": 23460,
+  "skin_dye": [
+   0.663,
+   0.635,
+   0.624
+  ],
+  "hair_dye": [
+   [
+    0.63,
+    0.627,
+    0.62
+   ],
+   [
+    0.63,
+    0.627,
+    0.62
+   ],
+   [
+    0.5,
+    0.478,
+    0.451
+   ]
+  ]
+ },
+ "geilund": {
+  "npc": 24389
+ },
+ "buranatoo": {
+  "npc": 24276
+ },
+ "naer": {
+  "npc": 24289
+ },
+ "tethis": {
+  "npc": 24281
+ },
+ "huntsinshadow": {
+  "npc": 24290
+ },
+ "faltha": {
+  "npc": 24335
+ },
+ "brend": {
+  "npc": 24337
+ },
+ "bjorynolf": {
+  "npc": 24371
+ },
+ "oathbreaker": {
+  "npc": 24372
+ },
+ "narrald": {
+  "npc": 24358
+ },
+ "holsgar": {
+  "npc": 24475
+ },
+ "yanis": {
+  "npc": 53639
+ },
+ "thonarcal": {
+  "npc": 54790
+ },
+ "saerdor": {
+  "npc": 54861
+ },
+ "rulbagab": {
+  "npc": 63113
+ },
+ "fridrethe": {
+  "npc": 63383
+ },
+ "martul": {
+  "npc": 63573
+ },
+ "geehdooka": {
+  "npc": 63574
+ },
+ "indrenan": {
+  "npc": 63625
+ },
+ "inawyn": {
+  "npc": 63675
+ },
+ "dovesi": {
+  "npc": 63747
+ },
+ "marilia": {
+  "npc": 63746
+ },
+ "windinsails": {
+  "npc": 25543
+ },
+ "shakhighu": {
+  "npc": 63396
+ },
+ "erwan": {
+  "npc": 63646
+ },
+ "covincendiary_m": {
+  "npc": 24551
+ },
+ "covincendiary_f": {
+  "npc": 24552
+ },
+ "covguardian_m": {
+  "npc": 24553
+ },
+ "covguardian_f": {
+  "npc": 24554
+ },
+ "covsoldier_m": {
+  "npc": 24555
+ },
+ "covsoldier_f": {
+  "npc": 24556
+ },
+ "covbravo_m": {
+  "npc": 25790
+ },
+ "covbravo_f": {
+  "npc": 25791
+ },
+ "covmarksman_m": {
+  "npc": 25792
+ },
+ "covmarksman_f": {
+  "npc": 25793
+ },
+ "threetoes": {
+  "npc": 24357
+ },
+ "thadar": {
+  "npc": 63714
+ },
+ "vals": {
+  "npc": 63715
+ },
+ "undbjolf": {
+  "npc": 63088
+ },
+ "hel": {
+  "npc": 63090
+ },
+ "bekwine": {
+  "npc": 63093
+ },
+ "valtuumetil": {
+  "npc": 63469
+ },
+ "faras": {
+  "npc": 63749
+ },
+ "lemrongorn": {
+  "npc": 63592
+ },
+ "svilda": {
+  "npc": 24343
+ },
+ "otroggar": {
+  "npc": 24345
+ },
+ "hrarlief": {
+  "npc": 62680
+ },
+ "hyunda": {
+  "npc": 62482
+ },
+ "valbet": {
+  "npc": 62681
+ },
+ "thal": {
+  "npc": 62484
+ },
+ "autra": {
+  "npc": 25679
+ },
+ "asvard": {
+  "npc": 24344
+ },
+ "gadling": {
+  "npc": 25678
+ },
+ "nebaxireet": {
+  "npc": 25050
+ },
+ "hixeeh": {
+  "npc": 25049
+ },
+ "tarjekka": {
+  "npc": 63575
+ },
+ "galamseleth": {
+  "npc": 59536
+ },
+ "drinkswithtoes": {
+  "npc": 51197
+ },
+ "grindsnails": {
+  "npc": 51193
+ },
+ "bokeeus": {
+  "npc": 54567
+ },
+ "lineem": {
+  "npc": 25129
+ },
+ "wenaxi": {
+  "npc": 24968
+ },
+ "standsinthought": {
+  "npc": 51194
+ },
+ "bunach": {
+  "npc": 51195
+ },
+ "barnaxi": {
+  "npc": 25805
+ },
+ "noluazza": {
+  "npc": 24903
+ },
+ "marise": {
+  "npc": 63626
+ },
+ "fetchesglitter": {
+  "npc": 25009
+ },
+ "bishalus": {
+  "npc": 25622
+ },
+ "anjeen": {
+  "npc": 25806
+ },
+ "findsplants": {
+  "npc": 51189
+ },
+ "vudeelal": {
+  "npc": 24905
+ },
+ "urona": {
+  "npc": 25126
+ },
+ "cheedaljeen": {
+  "npc": 63541
+ },
+ "batuus": {
+  "npc": 24904
+ },
+ "ironclaws": {
+  "npc": 25303
+ },
+ "laranieth": {
+  "npc": 53632
+ },
+ "muranatepa": {
+  "npc": 54793
+ },
+ "mobareed": {
+  "npc": 25210
+ },
+ "esqoo": {
+  "npc": 25052
+ },
+ "pejureel": {
+  "npc": 25017
+ },
+ "marchesproud": {
+  "npc": 25708
+ },
+ "elevenskips": {
+  "npc": 25080
+ },
+ "geelnur": {
+  "npc": 63139
+ },
+ "thinkswithbelly": {
+  "npc": 51196
+ },
+ "vette": {
+  "npc": 25165
+ },
+ "hyfta": {
+  "npc": 25694
+ },
+ "dunaxith": {
+  "npc": 25048
+ },
+ "gena": {
+  "npc": 25623
+ },
+ "lenel": {
+  "npc": 25691
+ },
+ "nirm": {
+  "npc": 25709
+ },
+ "endril": {
+  "npc": 25869
+ },
+ "duren": {
+  "npc": 25113
+ },
+ "barbeekus": {
+  "npc": 51558
+ },
+ "wahirat": {
+  "npc": 25700
+ },
+ "ladrasa": {
+  "npc": 25057
+ },
+ "emax": {
+  "npc": 24971
+ },
+ "terameen": {
+  "npc": 25690
+ },
+ "teethlikestars": {
+  "npc": 24967
+ },
+ "asga": {
+  "npc": 25090
+ },
+ "pujeerish": {
+  "npc": 25696
+ },
+ "hidesaplenty": {
+  "npc": 54795
+ },
+ "bovis": {
+  "npc": 25703
+ },
+ "catchesnofish": {
+  "npc": 25711
+ },
+ "eleedal": {
+  "npc": 63540
+ },
+ "ironinblood": {
+  "npc": 51190
+ },
+ "hasnoloom": {
+  "npc": 54796
+ },
+ "weaves": {
+  "npc": 51191
+ },
+ "dirilu": {
+  "npc": 25698
+ },
+ "imzish": {
+  "npc": 48089
+ },
+ "famdii": {
+  "npc": 25692
+ },
+ "obaxith": {
+  "npc": 25695
+ },
+ "dolnus": {
+  "npc": 25706
+ },
+ "gakar": {
+  "npc": 25693
+ },
+ "giiril": {
+  "npc": 25697
+ },
+ "benas": {
+  "npc": 25953
+ },
+ "restlesstail": {
+  "npc": 25013
+ },
+ "listenstosea": {
+  "npc": 74842
+ },
+ "vethveidal": {
+  "npc": 25016
+ },
+ "pactsoldier_a": {
+  "npc": 25031
+ },
+ "pactsoldier_b": {
+  "npc": 25032
+ },
+ "pactsoldier_c": {
+  "npc": 25248
+ },
+ "pactsoldier_d": {
+  "npc": 25249
+ },
+ "pactsoldier_e": {
+  "npc": 25250
+ },
+ "pactsoldier_f": {
+  "npc": 25448
+ },
+ "pactguard_a": {
+  "npc": 25331
+ },
+ "pactguard_b": {
+  "npc": 25332
+ },
+ "pactguard_c": {
+  "npc": 25337
+ },
+ "conscript_a": {
+  "npc": 25134
+ },
+ "conscript_b": {
+  "npc": 25462
+ },
+ "conscript_c": {
+  "npc": 25463
+ },
+ "covgallant_a": {
+  "npc": 24985
+ },
+ "covgallant_b": {
+  "npc": 25551
+ },
+ "covgallant_c": {
+  "npc": 25552
+ },
+ "covfrost_m": {
+  "npc": 25573
+ },
+ "covfrost_f": {
+  "npc": 25574
+ },
+ "covravager_a": {
+  "npc": 25037
+ },
+ "covravager_b": {
+  "npc": 25655
+ },
+ "docker_a": {
+  "npc": 25856
+ },
+ "docker_b": {
+  "npc": 25857
+ },
+ "docker_c": {
+  "npc": 25858
+ },
+ "docker_d": {
+  "npc": 25859
+ },
+ "fisher_a": {
+  "npc": 25231
+ },
+ "fisher_b": {
+  "npc": 25232
+ },
+ "fisher_c": {
+  "npc": 25233
+ },
+ "fisher_d": {
+  "npc": 25234
+ },
+ "refugee_a": {
+  "npc": 26537
+ },
+ "refugee_b": {
+  "npc": 26538
+ },
+ "refugee_c": {
+  "npc": 26539
+ },
+ "refugee_d": {
+  "npc": 26540
+ }
+}

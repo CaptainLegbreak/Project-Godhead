@@ -33,3 +33,16 @@ __pycache__/
 !data/events/
 !data/events/*.txt
 !data/README.md
+
+# --- the Godot client ---------------------------------------------------------
+# converted game data, the engine, players' addons and the Lua library stay local
+/cache/
+/godot/
+/.godot/
+/AddOns/
+/addons/
+/_to_delete/
+*.db
+*.db-*
+*.import
+/behavior_match/
