@@ -25,14 +25,18 @@ the corner text, `--uishot=PREFIX` saves pictures of the display.
 The place behind them: `export_world.py 138 CACHE/138`, `export_fires.py CACHE 138`, `export_stage.py CACHE/138 CACHE/stage`. World 138, "Pregame", holds the field
 with Ayleid ruins that ESO shows everybody since update 46; the scenes by alliance (to 2020) and by chapter (to 2025) are no longer in an installation.
 Every tile of every world was searched for them in January 2027: gone. So only today's place is shown.
-ESO's camera there (47.1 degrees high, 2.92 m away and 1.24 m up, looking 3.8 degrees down) is in none of the files. It is worked out from a picture of the real screen: about a
-thousand points, from the stones at the figure's feet to ruins 400 m away, fall where they should to a pixel or two. The sun's direction comes from the figure's shadow in it.
+The camera we use there (47.1 degrees high, 2.92 m from the figure, 1.24 m up, looking 3.8 degrees down) was measured in a picture of the real screen, to a pixel or two.
+Since then ESO's own numbers were found, and they are what should be used: table 178 has one record for each race and alliance (the race's record in table 78 names it at
+74 Aldmeri Dominion, 78 Ebonheart Pact, 82 Daggerfall Covenant) with the figure's spot and heading, the camera's number, and where pet and mount stand; table 155 has the cameras
+(offset, tilt, turn, 47 degrees, blur from 125 to 298 m). Pet and mount: their offset, turned by the figure's heading plus 180 degrees, added to its spot, then set on the ground.
+With mouse and keyboard the pet has the first offset and the mount the second; with a gamepad the third and the fourth. Not understood yet: in the picture figure and mount stand
+nearer to the camera than table 178 says, the figure by 0.7 m. The sun's direction comes from the figure's shadow in the picture.
 The Body and Face pages (`scripts/chooser.gd`): `tools/export_looks.py` reads each race's lists (hair, adornments, markings, brows, colours, ages), heads and
 sliders from the data tables, 690 things and about 140 MB; `scripts/looks.gd` puts a body together from them as it is asked for, and packs a whole
 appearance into some 60 letters that the server keeps and sends to other players. Names, order and corners of the triangles follow the game's layouts
 and its language files, checked against players' pictures of several years. Padlocks keep a value when Randomize is pressed.
 Ours: which of ESO's 886 skies hangs over that field (185, the only one with clouds as new as the field), its hour, and where its sun stands and how strong it is (all after that picture), where exactly the figure stands, which skin picture goes with which build, and the mix of build and face poses.
-Missing: voices, mounts and pets on the select screen, trying on gear while creating, add-ons and the cinematic in its menu.
+Missing: voices, mounts and pets on the select screen (ESO shows the character's own; the rule is above), trying on gear while creating, add-ons and the cinematic in its menu.
 `--pages=body,face` limits `--frontshot` to some pictures. Matched by eye, because the program keeps them inside itself: the magicka and stamina
 colours, some text colours, and how much of the horizon the compass shows.
 
@@ -294,6 +298,7 @@ distortion and the glass-like effect materials.
 - ESO's only colour table for everyday use (607447) changes nothing at all, so there is no colour grading to copy. Two others belong to special states.
 - ESO's lamps throw no shadows of their own.
 - Some models carry others: a portal's frame its swirl, for one. `tools/attached.py` finds them, and `tools/export_world.py` puts them in their places.
+- Before anything is added that the real game has: look for it in the game's code and tables first, and do what they do. Only what the real server would send may be made up.
 - Judge looks with Forward+, not with OpenGL: the latter adds lights up differently and hides such faults.
 - People and creatures get the game's light but not yet their surface-detail and shine pictures. Weather and dyes are not done.
 - It draws with Forward+ and falls back to OpenGL on graphics cards without Vulkan.
