@@ -19,10 +19,13 @@ def main(out,items):
             mp=np.array([nb.get(b['BoneName'],0) for b in me['BoneBindings']]);miss=[b['BoneName'] for b in me['BoneBindings'] if b['BoneName'] not in nb]
             if 'BoneIndices' in v.dtype.names:bi=mp[np.minimum(v['BoneIndices'].reshape(-1,4),len(mp)-1)];bw=v['BoneWeights'].reshape(-1,4).astype('<f4');bw/=np.maximum(bw.sum(1,keepdims=True),1)
             else:bi=np.zeros((len(P),4),int)+mp[0];bw=np.tile(np.array([1,0,0,0],'<f4'),(len(P),1))
-            o=len(blob);nn=smooth_normals(P,I);blob+=P.tobytes()+nn.tobytes()+UV.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+I.tobytes();S.append(dict(mesh=me['Name'],off=o,nv=len(P),ni=len(I),lo=P.min(0).tolist(),hi=P.max(0).tolist(),missing=miss))
-        tex=0
+            o=len(blob);nn=own_normals(v,P,I);blob+=P.tobytes()+nn.tobytes()+UV.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+I.tobytes();S.append(dict(mesh=me['Name'],off=o,nv=len(P),ni=len(I),lo=P.min(0).tolist(),hi=P.max(0).tolist(),missing=miss))
+        tex=0;more={}
         if skin in T5:
             tex=u(T5[skin],25);d=decode(row(tex));j=d.find(b'DDS ',0,64);open(f'{out}/tex/{tex}.dds','wb').write(holes(d[j:]))
+            for o_,k in((29,'bumps'),(33,'shine')):  # every skin has three pictures: colour, bumps, shine
+                f=u(T5[skin],o_) if len(T5[skin])>=o_+4 else 0
+                if f and row(f) is not None:d=decode(row(f));open(f'{out}/tex/{f}.dds','wb').write(d[d.find(b'DDS ',0,64):]);more[k]=f
         bb={b['BoneName'] for me in R['Meshes'] for b in me['BoneBindings']};best={}
         for i,nm,du,tr in anims:
             if nm not in WANT:continue
@@ -36,6 +39,6 @@ def main(out,items):
         for nm,(e,i,c) in best.items():
             loop=nm in('Idle','Walk','Run');dr=in_place(c,B,loop)
             o=len(blob);blob+=np.concatenate([c['P'],c['Q']],2).astype('<f4').tobytes();C.append(dict(name=nm,off=o,n=c['n'],dur=c['dur'],file=i,travel=round(dr,3),loop=loop))
-        json.dump(dict(name=N.get(npc,key),npc=npc,appearance=t6,creature=t7,model=mid,tex=tex,surfaces=S,bones=[dict(name=b['name'],parent=b['parent'],pos=b['pos'],rot=b['rot'],inv=b['inv'].reshape(-1).tolist()) for b in B],clips=C),open(f'{out}/{key}.json','w'),default=float);open(f'{out}/{key}.bin','wb').write(blob)
+        json.dump(dict(name=N.get(npc,key),npc=npc,appearance=t6,creature=t7,model=mid,tex=tex,**more,surfaces=S,bones=[dict(name=b['name'],parent=b['parent'],pos=b['pos'],rot=b['rot'],inv=b['inv'].reshape(-1).tolist()) for b in B],clips=C),open(f'{out}/{key}.json','w'),default=float);open(f'{out}/{key}.bin','wb').write(blob)
         print(key,N.get(npc),'body',S[0]['mesh'],'size',(np.array(S[0]['hi'])-S[0]['lo']).round(2),'rest-pose error %.4f'%bad,'missing bones',S[0]['missing'],'tex',tex,'clips',[(q['name'],round(q['dur'],2),float(q['travel'])) for q in C])
 main(sys.argv[1],sys.argv[2:])

@@ -72,13 +72,13 @@ def main(cache):
         k=f'{sex}{fid}{kind}'
         if k in mesh:return k
         mesh[k]=[];W,I,C=RIGS[sex]
-        for mn,V,uv,ix,bn,j,w,bi,bw in mesh_data(fid,nm,W,I,C):
+        for mn,V,uv,ix,bn,j,w,bi,bw,nn in mesh_data(fid,nm,W,I,C):
             if nm=='Head':skull[sex,fid]=outside(V,ix)
             if kind=='hair':
                 f_=np.array([re.search('brow|cheek|jaw|lip|lid|nose|eye|squint',n,re.I) is not None for n in BN[sex]]);bi=np.where(f_[bi],I['mshBn_head'],bi)
             if kind in('hair','beard') and skull.get((sex,P[sex]['Head'][0])):ix=outward(V,ix,*skull[sex,P[sex]['Head'][0]])
             al=np.array([names.setdefault(n,len(names)) for n in bn] or [0]);o=len(blob);used.update(bn)
-            blob.extend(V.tobytes()+smooth_normals(V,ix).tobytes()+uv.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+ix.tobytes()+al[j].astype('<i4').tobytes()+w.astype('<f4').tobytes());mesh[k].append([o,len(V),len(ix)])
+            blob.extend(V.tobytes()+nn.tobytes()+uv.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+ix.tobytes()+al[j].astype('<i4').tobytes()+w.astype('<f4').tobytes());mesh[k].append([o,len(V),len(ix)])
         return k
     def wear(g,sex):
         q=garb.setdefault(str(g),{'dye':[srgb(c) for c in dyes(T,g) or []]});fi='MF'.index(sex)
@@ -91,13 +91,14 @@ def main(cache):
                 except Exception as e:print('no model',g,m,e)
             if t in T[80] and w[0] in RECT:
                 f=pic(u(T[80][t],25));k=u(T[80][t],37)
+                if f and w[0]!=28:split(f'{out}/looks/{f}',f,u(T[80][t],29),u(T[80][t],33))
                 if f:q[sex]['layers'].append([w[0],f,pic(k) if k else 0,*RECT[w[0]]])
     for sex in 'MF':add(sex,P[sex]['Head'][0],'Head')
     SL={}
     for t,(race,sex) in ROW.items():
         if race=='Skeleton':continue
         high,pre,_=body(T[7][t]);mine=u(T[6][u(T[78][next(i for i,k in KEY.items() if k==race)],26+4*'MF'.index(sex))],25);L,_,_=K.body(mine);skins=body(T[7][mine])[2];folk=K.body(t)[0];one=lambda l:[e[0] for e in l];R=dict(heights=high,skins=[])
-        for s in skins:R['skins'].append(pic(u(T[79][s],25)))
+        for s in skins:R['skins'].append(pic(u(T[79][s],25)));bare(f"{out}/looks/{R['skins'][-1]}",*(u(T[79][s],q) for q in(25,29,33)))
         for nm,li in(('hair',0),('adornment',3),('head',7),('body',8),('age',10),('brow',11)):
             R[nm]=[];
             for g in one(L[li]):

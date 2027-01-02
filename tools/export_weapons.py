@@ -23,12 +23,14 @@ def main(out,ids):
             for me in R['Meshes']:
                 v=me['PrimaryVertexData']['Vertices'];tp=me['PrimaryTopology'];I=(tp['Indices16']['Int16'].reshape(-1).astype('u2') if len(tp['Indices16']) else tp['Indices']['Int32'].reshape(-1)).astype('<u4')
                 V=hold(v['Position'].astype('<f4').reshape(-1,3));un=next(q for q in v.dtype.names if q.startswith('TextureCoord'));uv=v[un].astype('<f4').reshape(len(v),-1)[:,:2] if v.dtype[un].base.itemsize==4 else v[un].copy().view('<i2').reshape(len(v),-1)[:,:2].astype('<f4')/1024
-                o=len(blob);blob+=V.tobytes()+smooth_normals(V,I).tobytes()+uv.astype('<f4').tobytes()+I.tobytes();S.append([o,len(V),len(I)])
-            tex=next((int(m['Map']['Texture']['ExtendedData']['FileIndex']) for M in R['Materials'] for m in M.get('Maps') or [] if m['Usage']=='diffuse' and (m['Map'].get('Texture') or {}).get('ExtendedData')),0)  # mugs and tools keep their own
+                o=len(blob);blob+=V.tobytes()+own_normals(v,V,I).tobytes()+uv.astype('<f4').tobytes()+I.tobytes();S.append([o,len(V),len(I)])
+            nb=ns=0;tex=next((int(m['Map']['Texture']['ExtendedData']['FileIndex']) for M in R['Materials'] for m in M.get('Maps') or [] if m['Usage']=='diffuse' and (m['Map'].get('Texture') or {}).get('ExtendedData')),0)  # mugs and tools keep their own
             if e[6] in T80:
-                tex=struct.unpack_from('>I',T80[e[6]],25)[0]
+                tex,nb,ns=struct.unpack_from('>3I',T80[e[6]],25)
             if tex:d=decode(row(tex));open(f'{out}/tex/{tex}.dds','wb').write(holes(d[d.find(b'DDS ',0,64):]))
-            k=f'{g}_{SLOT[e[0]]}';open(f'{out}/{k}.bin','wb').write(blob);P.append(dict(file=k,slot=SLOT[e[0]],tex=tex,surfaces=S))
+            for f in(nb,ns):
+                if f:d=decode(row(f));open(f'{out}/tex/{f}.dds','wb').write(d[d.find(b'DDS ',0,64):])
+            k=f'{g}_{SLOT[e[0]]}';open(f'{out}/{k}.bin','wb').write(blob);P.append(dict(file=k,slot=SLOT[e[0]],tex=tex,bumps=nb,shine=ns,surfaces=S))
         L[str(g)]=P;print(g,[(p['slot'],p['tex'],sum(s[2]//3 for s in p['surfaces'])) for p in P])
     json.dump(L,open(f,'w'))
 if __name__=='__main__':main(_a[0],[int(x) for x in _a[1:]])

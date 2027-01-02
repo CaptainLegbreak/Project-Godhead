@@ -22,9 +22,9 @@ def main(out,files):
         k=f'{sex}{fid}'
         if k in mesh or not fid:return k if fid else None
         mesh[k]=[]
-        for mn,V,uv,ix,bn,j,w,bi,bw in mesh_data(fid,nm,*RIGS[sex]):
+        for mn,V,uv,ix,bn,j,w,bi,bw,nn in mesh_data(fid,nm,*RIGS[sex]):
             al=np.array([names.setdefault(n,len(names)) for n in bn] or [0]);o=len(blob)
-            blob.extend(V.tobytes()+smooth_normals(V,ix).tobytes()+uv.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+ix.tobytes()+al[j].astype('<i4').tobytes()+w.astype('<f4').tobytes())
+            blob.extend(V.tobytes()+nn.tobytes()+uv.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+ix.tobytes()+al[j].astype('<i4').tobytes()+w.astype('<f4').tobytes())
             mesh[k].append([o,len(V),len(ix)])
         return k
     def part(sex,rg,g):
@@ -43,7 +43,7 @@ def main(out,files):
                 if m>40000:q['mesh'].append([w[0],add(sex,m,'extra%d'%w[0])])
                 t=w[6+fi] or w[6]
                 if t in T[80] and w[0] in RECT and w[0]!=28:
-                    f=f'wear_{g}_{t}.png';im=layer(u(T[80][t],25),c,u(T[80][t],37));im.save(f'{out}/tex/{f}');q['layers'].append([w[0],f,*RECT[w[0]]])
+                    f=f'wear_{g}_{t}.png';im=layer(u(T[80][t],25),c,u(T[80][t],37));im.save(f'{out}/tex/{f}');split(f'{out}/tex/{f[:-4]}',u(T[80][t],25),u(T[80][t],29),u(T[80][t],33));q['layers'].append([w[0],f,*RECT[w[0]]])
             q['hat']=any(w[0] in(8,42) and (w[4+fi] or w[4])>40000 for w in E);G[str(g)][sex]=q
         print(g,c,'M',G[str(g)]['M']['use'],len(G[str(g)]['M']['mesh']),'pieces',len(G[str(g)]['M']['layers']),'pictures')
     json.dump(dict(starter=STARTER,hem=HEM,bones=list(names),mesh=mesh,parts=PARTS,garments=G),open(out+'/wardrobe.json','w'));open(out+'/wardrobe.bin','wb').write(blob);print(len(G),'garments',len(mesh),'meshes',len(blob)>>20,'MB')

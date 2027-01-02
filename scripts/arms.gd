@@ -6,7 +6,7 @@ class_name Arms extends Node
 static var store := {}   ## garment number -> [{slot, mesh}]
 static var book := {}; static var staves := []
 const REACH := {"Out1": 0.28, "OutS": 0.24, "Out2": 0.28, "Away1": 0.56, "AwayS": 0.56, "Away2": 0.44, "AwayB": 0.6, "OutF": 0.28, "AwayF": 0.44}  ## when the hand is at the sheath, 0..1
-const SHEATH := {"main": "mshHlpr_weaponDockHip_L", "two": "mshHlpr_weaponDockBack_R", "bow": "mshHlpr_weaponDockBack_L", "shield": "mshHlpr_shieldDockBack", "quiver": "mshHlpr_quiverDockBack"}
+const SHEATH := {"main": "mshHlpr_weaponDockHip_L", "two": "mshHlpr_weaponDockBack_R", "staff": "mshHlpr_staffDockBack", "bow": "mshHlpr_bowDock", "shield": "mshHlpr_shieldDockBack", "quiver": "mshHlpr_quiverDockBack"}
 const HAND := {"main": "mshBn_weapon_R", "two": "mshBn_weapon_R", "bow": "mshBn_weapon_L", "shield": "mshHlpr_shield_L"}
 var skel: Skeleton3D; var over := AnimationPlayer.new(); var held := {}; var style := ""; var drawn := false; var out := false; var kind := ""; static var swings := {}  ## kind: sword, axe, dagger ...
 var clock := -1.0; var span := 0.0
@@ -57,7 +57,10 @@ static func of_player(host: Node3D, sk: Skeleton3D, df: Dictionary, dir: String,
 	if a and was: a.ready_up(true, true)
 	return a
 func _place() -> void:
-	for s in held: held[s].bone_name = HAND[s] if out and HAND.has(s) and skel.find_bone(HAND[s]) >= 0 else SHEATH[s]
+	for s in held: held[s].bone_name = HAND[s] if out and HAND.has(s) and skel.find_bone(HAND[s]) >= 0 else _dock(s)
+## Where a piece hangs when it is put away. ESO's skeleton has a place of its own for staves, head up, and one for bows.
+func _dock(s: String) -> String:
+	var b: String = SHEATH["staff" if s == "two" and style == "F" else s]; return b if skel.find_bone(b) >= 0 else SHEATH.two
 ## Draw or put away. now: without the move (someone seen for the first time mid-fight).
 func ready_up(want: bool, now := false) -> void:
 	if want == drawn: return

@@ -21,6 +21,10 @@ def smooth_normals(P,I):
     _,u=np.unique(P.round(4),axis=0,return_inverse=True);u=u.reshape(-1);m=np.zeros((u.max()+1,3))
     for j in range(3):np.add.at(m,u[I.reshape(-1,3)[:,j]],c)
     n=m[u];return (n/np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-9)).astype('<f4')
+def own_normals(v,P,I):
+    """the directions the model itself gives its points; only where it has none, the smoothed ones"""
+    if 'Normal' not in v.dtype.names or v.dtype['Normal'].base.itemsize!=4:return smooth_normals(P,I)
+    n=v['Normal'].astype('<f4').reshape(-1,3);l=np.linalg.norm(n,axis=1,keepdims=True);return np.where(l>.5,n/np.maximum(l,1e-9),smooth_normals(P,I)).astype('<f4')
 def english(kind):
     d=decode(row(0x1000014));c,=struct.unpack_from('>I',d,4);e=np.frombuffer(d,'>u4',4*c,8).reshape(c,4);z=8+16*c;m=e[(e[:,0]==kind)&(e[:,1]==0)]
     return {int(x[2]):d[z+int(x[3]):d.index(b'\0',z+int(x[3]))].decode('utf8','replace').split('^')[0] for x in m}

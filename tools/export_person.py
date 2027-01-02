@@ -168,7 +168,7 @@ def main(out,spec):
                 m=w[4+fi] or w[4]
                 if m>40000:mesh.append((w[0],m))
                 t=w[6+fi] or w[6]
-                if t in T80 and w[0] in RECT:layers.append((w[0],struct.unpack_from('>I',T80[t],25)[0],it,tc,struct.unpack_from('>I',T80[t],37)[0]))
+                if t in T80 and w[0] in RECT:layers.append((w[0],struct.unpack_from('>I',T80[t],25)[0],it,tc,struct.unpack_from('>I',T80[t],37)[0],*struct.unpack_from('>2I',T80[t],29)))
         base=dds(s['skin_file']).resize((1024,512));holes=np.array(base)[...,:3].max(2)<14;holes[:,448:]&=not s.get('scale');base=skin_tone(base,s.get('skin_dye'),s['race'],s.get('eye_dye')) if s.get('scale') else tint(base,s.get('skin_tint'));a=np.array(base);under=next((np.array(dye(dds(q[1]),dds(q[4]),q[3]) if q[4] and q[3] and isinstance(q[3][0],list) else dds(q[1]))[...,:3].reshape(-1,3).mean(0) for q in layers if q[0]==11),None)
         if under is not None:a[holes]=[*under.astype(int),255]  # the skin sheet has unpainted holes that clothes do not always cover
         a[...,3]=0;a[:,:448,3]=255;a[:256,448:704,3]=255;a[380:,830:960,3]=255*(s['race'] in('Khajiit','Argonian'));base=Image.fromarray(a)
@@ -178,21 +178,22 @@ def main(out,spec):
         fr=np.argwhere(~used.reshape(64,8,128,8).any((1,3))) if s['race']=='Orc' else [];ivory=None  # tusks have no skin texture of their own: give them a free 8x8 patch
         if len(fr):e_,h_=fr[-1]*8;z[e_:e_+8,h_:h_+8]=(214,200,168,255);ivory=((h_+4)/1024,(e_+4)/512);base=Image.fromarray(z)
         base.save(f'{out}/tex/{key}.png');more={}
+        for im,k in zip(deep(s['skin_file'],layers),('bumps','shine')):save_dds(im,f'{out}/tex/{key}.{k}.dds')
         if bare_ is not None:  # for dressing them while the game runs: the skin without clothes, and what their shape does to every bone
             bare_.save(f'{out}/tex/{key}.skin.png');more['shape']={n:[round(float(v),5) for v in M[:,:3].reshape(-1)] for n,M in D.items() if np.abs(M-np.eye(4)).max()>1e-4};more['wear']=[g for g,_ in wear]
         skull=None
         src=[(PART[r_],P[s['sex']][PART[r_]].get(g,P[s['sex']][PART[r_]].get(s.get('bare',0)))) for r_,g in use.items() if PART[r_] not in own]+[(n,P[s['sex']][n].get(g)) for n,g in own.items()]+[('extra%d'%r_,m) for r_,m in mesh];blob=bytearray();SF=[]
         for nm,fid in src:
-            for mn,V0,uv,ix,bn,j_,w_,bi,bw in mesh_data(fid,nm,W,I,C):
+            for mn,V0,uv,ix,bn,j_,w_,bi,bw,nn in mesh_data(fid,nm,W,I,C):
                 if nm=='Tusks' and ivory:uv=np.tile(np.array([ivory],'<f4'),(len(V0),1))
                 V=V0;lost=[x_ for x_ in bn if x_ not in D]
                 if lost:print('  unshaped bones',nm,lost)
-                if len(bn):M=np.stack([D.get(x_,np.eye(4)) for x_ in bn]);V=np.einsum('vi,vkij,vk->vj',np.c_[V0,np.ones(len(V0))],M[j_],w_)[:,:3].astype('<f4')
+                if len(bn):M=np.stack([D.get(x_,np.eye(4)) for x_ in bn]);V=np.einsum('vi,vkij,vk->vj',np.c_[V0,np.ones(len(V0))],M[j_],w_)[:,:3].astype('<f4');nn=np.einsum('vi,vkij,vk->vj',nn,M[j_][...,:3,:3],w_);nn=(nn/np.maximum(np.linalg.norm(nn,axis=1,keepdims=True),1e-9)).astype('<f4')
                 if nm in('extra6','extra60'):  # hair follows the skull: our clips do not drive the bones of the face
                     face=np.array([re.search('brow|cheek|jaw|lip|lid|nose|eye|squint',b['name'],re.I) is not None for b in B]);bi=np.where(face[bi],I['mshBn_head'],bi)
                 if nm=='Head':skull=outside(V,ix)
                 if nm in('extra6','extra58','extra60') and skull:ix=outward(V,ix,*skull)
-                o=len(blob);blob+=V.tobytes()+smooth_normals(V,ix).tobytes()+uv.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+ix.tobytes();SF.append(dict(mesh=nm+':'+mn,off=o,nv=len(V),ni=len(ix),lo=V.min(0).tolist(),hi=V.max(0).tolist()))
+                o=len(blob);blob+=V.tobytes()+nn.tobytes()+uv.astype('<f4').tobytes()+bi.astype('<i4').tobytes()+bw.astype('<f4').tobytes()+ix.tobytes();SF.append(dict(mesh=nm+':'+mn,off=o,nv=len(V),ni=len(ix),lo=V.min(0).tolist(),hi=V.max(0).tolist()))
         y_=lambda K:np.linalg.inv(K[I['mshBn_pelvis']]['inv'])[3,1];hip=y_(B)/y_(B0);CL=[];nb={b['name']:q for q,b in enumerate(B)};mb=[b['name'] for b in BM]
         for n,c in sets[s['sex']].items():
             Q=np.zeros((c['n'],len(B),4));Q[:]=[b['rot'] for b in B];PP=np.zeros((c['n'],len(B),3));PP[:]=[b['pos'] for b in B]
@@ -215,13 +216,53 @@ def layer(t,tc,mk,hd=None):
     return tint(im,tc)
 def paint(base,layers,hd,use):
     base=base.copy()
-    for rg,t,it,tc,mk in layers:
+    for rg,t,it,tc,mk,*_ in layers:
         if rg==28:continue  # wrinkles and dirt need a blend mode of their own
         im=layer(t,tc,mk,hd);x,y=RECT[rg];base.alpha_composite(im,(x,y))
         if rg==16 and use.get(16):  # a tunic's ragged hem is cut out of its cloth: below it there is nothing, not skin
             q=np.array(base);h=np.array(im)[...,3];low=np.arange(h.shape[0])[:,None]>=HEM
             part=q[y:y+h.shape[0],x:x+h.shape[1],3];part[(h<128)&low]=0;base=Image.fromarray(q)
     return base
+_under={}
+def under(f):
+    """the bumps and the shine that belong to a picture of bare skin (table 79: colour, bumps, shine, where dye goes)"""
+    if not _under:
+        for x in table(79).values():_under.setdefault(struct.unpack_from('>I',x,25)[0],struct.unpack_from('>2I',x,29))
+    return _under.get(f,(0,0))
+def flat(size,k):return Image.new('RGBA',size,(0,128,0,128) if k==0 else (0,0,0,0))  # no bumps, no shine
+def data(f,size,k):
+    try:im=dds(f) if f else None
+    except Exception:im=None
+    return flat(size,k) if im is None else im if im.size==size else im.resize(size)
+def deep(skin,layers):
+    """The bumps and the shine of somebody dressed: laid over one another like the colours and as solid as those are. All four channels mean
+    something here (glow, up, rim, sideways; shine and how sharp), so how solid a layer is comes from its colour picture."""
+    R=[]
+    for k in(0,1):
+        a=np.array(data(under(skin)[k],(1024,512),k)).astype('f4')
+        for rg,t,it,tc,mk,*q in layers:
+            if rg==28 or not q[k]:continue
+            s=np.array(dds(t))[...,3:].astype('f4')/255;h,w=s.shape[:2];x,y=RECT[rg] if (w,h)!=(1024,512) else (0,0);h=min(h,512-y);w=min(w,1024-x);p=a[y:y+h,x:x+w];p+=(np.array(data(q[k],s.shape[1::-1],k)).astype('f4')[:h,:w]-p)*s[:h,:w]
+        R.append(Image.fromarray(a.round().astype('u1')))
+    return R
+def save_dds(im,f):
+    """a DXT5 picture with all its smaller sizes"""
+    w,h=im.size;B=[];a=im
+    while 1:
+        o=io.BytesIO();p=Image.new('RGBA',((a.width+3)//4*4,(a.height+3)//4*4));p.paste(a,(0,0));p.save(o,'DDS',pixel_format='DXT5');B.append(o.getvalue()[128:])
+        if a.size==(1,1):break
+        a=Image.merge('RGBA',[c.resize((max(1,a.width//2),max(1,a.height//2)),Image.BOX) for c in a.split()])
+    H=bytearray(o.getvalue()[:128]);struct.pack_into('<5I',H,8,0xA1007,h,w,w*h,0);struct.pack_into('<I',H,28,len(B));struct.pack_into('<I',H,108,0x401008);open(f,'wb').write(bytes(H)+b''.join(B))
+def split(f,t,bump,shine):
+    """One layer's bumps and shine for putting together while the game runs: three plain pictures whose transparency is that of the colours:
+    .n sideways, up, rim; .s shine; .e how sharp the shine is, glow"""
+    a=np.array(dds(t))[...,3];size=a.shape[1::-1];n=np.array(data(bump,size,0));s=np.array(data(shine,size,1));z=np.zeros_like(a)
+    for e,q in(('n',(n[...,3],n[...,1],n[...,2])),('s',(s[...,0],s[...,1],s[...,2])),('e',(s[...,3],n[...,0],z))):
+        if (shine if e=='s' else bump or shine):Image.fromarray(np.dstack(q+(a,))).save(f'{f}.{e}.png',compress_level=1)
+def bare(f,t,bump,shine):
+    """the same three for bare skin, which is solid everywhere"""
+    n=np.array(data(bump,(1024,512),0));s=np.array(data(shine,(1024,512),1))
+    for e,q in(('n',(n[...,3],n[...,1],n[...,2])),('s',(s[...,0],s[...,1],s[...,2])),('e',(s[...,3],n[...,0],n[...,0]*0))):Image.fromarray(np.dstack(q)).save(f'{f}.{e}.png',compress_level=1)
 def mesh_data(fid,nm,W,I,C):
     """the meshes of one part as they are in the files, before anybody's shape: name, places, texture places, triangles, shaping bones with
     each point's four and their weights, and the same for the bones that move"""
@@ -240,7 +281,7 @@ def mesh_data(fid,nm,W,I,C):
             bi=A['BoneIndices'].astype(int);bw=A['BoneWeights'].astype('<f4')
         elif own:bi=loc[np.minimum(v['BoneIndices'].astype(int),len(loc)-1)];bw=v['BoneWeights'].astype('<f4')
         else:bi=np.zeros((len(V),4),int)+loc[0];bw=np.tile(np.array([1,0,0,0],'<f4'),(len(V),1))
-        yield me['Name'],V,uv,ix,bn,j_,w_,bi,bw/np.maximum(bw.sum(1,keepdims=True),1e-6)
+        yield me['Name'],V,uv,ix,bn,j_,w_,bi,bw/np.maximum(bw.sum(1,keepdims=True),1e-6),own_normals(v,V,ix)
 def outward(V,ix,c,w):
     """hair is made of cards that face either way; turned outward from the head they all catch the light"""
     t=ix.reshape(-1,3).copy();g=(np.cross(V[t[:,1]]-V[t[:,0]],V[t[:,2]]-V[t[:,0]])*(V[t].mean(1)-c)).sum(1)*w<0;t[g]=t[g][:,[0,2,1]];return t.reshape(-1).astype('<u4')
