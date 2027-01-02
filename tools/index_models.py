@@ -44,7 +44,7 @@ def work(i):
         return (int(k[i]),out)
     except Exception as e:return (int(k[i]),repr(e)[:40])
 if __name__=='__main__':
-    S=np.array(sorted(dds()));F='/tmp/g/names3d.pkl';D=pickle.load(open(F,'rb')) if os.path.exists(F) else {}
+    S=np.array(sorted(dds()));F=sys.argv[1] if len(sys.argv)>1 else '/tmp/g/names3d.pkl';D=pickle.load(open(F,'rb')) if os.path.exists(F) else {}
     s=np.where((fam==0)&~np.isin(r['usz'],S)&(r['usz']>400)&(r['usz']<3e7))[0];s=s[np.lexsort((r['off'][s],r['arc'][s]))];J=[int(i) for i in s if int(k[i]) not in D];print('todo',len(J),'of',len(s));t=time.time()
     with Pool(4) as p:
         for x in p.imap_unordered(work,J,chunksize=64):

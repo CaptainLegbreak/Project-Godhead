@@ -120,29 +120,9 @@ def lighting(q):
     for o in(973,1053,1133):
         if o+68<=len(z) and i(o):L.append(dict(tex=i(o),day=f(o+8,4),dusk=f(o+28,4),night=f(o+48,4),move=f(o+64,2) if o+72<=len(z) else [0,0]))
     R['clouds']=L;return R
-def main(q,out):
-    os.makedirs(out+'/tex',exist_ok=True);s=np.where((fam==0x40)&(g==q))[0]
-    W=table(60)[q];wm,hm=struct.unpack_from('>II',W,25);nx,nz=-(-wm//100),-(-hm//100)
-    H=np.zeros((nz*64+1,nx*64+1),'<f4');ID=np.zeros((nz*128,nx*128,4),'u1');WT=np.zeros_like(ID);TI=np.full((nz*128,nx*128,3),255,'u1');NO=np.zeros((nz*64+1,nx*64+1,3),'<f4');NO[...,1]=1;mats=[];gaps=[]
-    for i in s[l[s]==1]:
-        d=decode(r[i]);x,z=a[i],b[i];C={d[10+9*j]:struct.unpack_from('<II',d,11+9*j) for j in range(d[9])}
-        H[z*64:z*64+65,x*64:x*64+65]=plane(d,C[0][0]).copy().view('<f4')[...,0]
-        if C[1][0]:TI[z*128:z*128+128,x*128:x*128+128]=plane(d,C[1][0])[...,:3]
-        if 7 in C and C[7][1]:  # where the ground is cut open for a cave mouth: 16 bits per square, all of them off in every hole seen so far
-            m=plane(d,C[7][0]).copy().view('<u2')[...,0];gaps+=[[int(x)*64+int(i_),int(z)*64+int(j_)] for j_,i_ in np.argwhere(m==0)]
-        if C[6][0]:NO[z*64:z*64+65,x*64:x*64+65]=plane(d,C[6][0]).copy().view('<f4')
-        pal=struct.unpack_from('<16I',d,102);w=np.concatenate([plane(d,C[c][0]) for c in(2,3,4,5)],-1)
-        gi=[]
-        for p in pal:
-            if p and p not in mats:mats.append(p)
-            gi.append(mats.index(p) if p else 0)
-        t=np.argsort(-w.astype(int),-1,kind='stable')[...,:4];ID[z*128:z*128+128,x*128:x*128+128]=np.array(gi)[t];WT[z*128:z*128+128,x*128:x*128+128]=np.take_along_axis(w,t,-1)
-    json.dump(gaps,open(out+'/holes.json','w'));H.tofile(out+'/heights.f32');ID.tofile(out+'/splat_id.rgba8');WT.tofile(out+'/splat_w.rgba8');TI.tofile(out+'/tint.rgb8');NO.tofile(out+'/slope.f32')
-    T41=table(41);tex=set();ground=[];under=[]
-    for m in mats:
-        t=int.from_bytes(T41[m][33:37],'big') if m in T41 else 0;ground.append(t);tex.add(t)
-        n=int.from_bytes(T41[m][37:41],'big') if m in T41 else 0;tex.add(n);under.append([n]+([round(float(x),4) for x in struct.unpack_from('<fff',T41[m][41:49]+T41[m][25:29])] if m in T41 else [0,0,4]))
-    O,L=placed(q);lights(q,out,L);ids=np.unique(O[:,0]).astype(int);models=[];blob=bytearray();fine=bytearray();miss=[];names=collections.Counter()
+def convert(ids,tex):
+    """Models by their numbers: their surfaces, all corners in one block, the finer shading in another; tex collects the pictures they use."""
+    models=[];blob=bytearray();fine=bytearray();miss=[];names=collections.Counter()
     for mi in ids:
         x=row(mi)
         if x is None:miss.append(int(mi));models.append(dict(id=int(mi),surfaces=[]));continue
@@ -170,6 +150,30 @@ def main(q,out):
                 ex={k_:round(float(E.get(n_) or 0),4) for k_,n_ in(('gloss2','ZosGlossiness2'),('edge2','ZosFresnel2'),('glow2','ZosGlow2')) if E.get(n_)}
                 S.append(dict(mesh=me['Name'],off=o,nv=len(u),ni=c,tex=int(t),alpha=alpha,two=two,fine=len(fine),**{k_:X[k_] for k_ in('normal','specular','detail','diffuse2') if k_ in X},**ex));fine+=shade(v,u,n);tex.add(int(t))
         models.append(dict(id=int(mi),surfaces=S))
+    return models,blob,fine,miss,names
+def main(q,out):
+    os.makedirs(out+'/tex',exist_ok=True);s=np.where((fam==0x40)&(g==q))[0]
+    W=table(60)[q];wm,hm=struct.unpack_from('>II',W,25);nx,nz=-(-wm//100),-(-hm//100)
+    H=np.zeros((nz*64+1,nx*64+1),'<f4');ID=np.zeros((nz*128,nx*128,4),'u1');WT=np.zeros_like(ID);TI=np.full((nz*128,nx*128,3),255,'u1');NO=np.zeros((nz*64+1,nx*64+1,3),'<f4');NO[...,1]=1;mats=[];gaps=[]
+    for i in s[l[s]==1]:
+        d=decode(r[i]);x,z=a[i],b[i];C={d[10+9*j]:struct.unpack_from('<II',d,11+9*j) for j in range(d[9])}
+        H[z*64:z*64+65,x*64:x*64+65]=plane(d,C[0][0]).copy().view('<f4')[...,0]
+        if C[1][0]:TI[z*128:z*128+128,x*128:x*128+128]=plane(d,C[1][0])[...,:3]
+        if 7 in C and C[7][1]:  # where the ground is cut open for a cave mouth: 16 bits per square, all of them off in every hole seen so far
+            m=plane(d,C[7][0]).copy().view('<u2')[...,0];gaps+=[[int(x)*64+int(i_),int(z)*64+int(j_)] for j_,i_ in np.argwhere(m==0)]
+        if C[6][0]:NO[z*64:z*64+65,x*64:x*64+65]=plane(d,C[6][0]).copy().view('<f4')
+        pal=struct.unpack_from('<16I',d,102);w=np.concatenate([plane(d,C[c][0]) for c in(2,3,4,5)],-1)
+        gi=[]
+        for p in pal:
+            if p and p not in mats:mats.append(p)
+            gi.append(mats.index(p) if p else 0)
+        t=np.argsort(-w.astype(int),-1,kind='stable')[...,:4];ID[z*128:z*128+128,x*128:x*128+128]=np.array(gi)[t];WT[z*128:z*128+128,x*128:x*128+128]=np.take_along_axis(w,t,-1)
+    json.dump(gaps,open(out+'/holes.json','w'));H.tofile(out+'/heights.f32');ID.tofile(out+'/splat_id.rgba8');WT.tofile(out+'/splat_w.rgba8');TI.tofile(out+'/tint.rgb8');NO.tofile(out+'/slope.f32')
+    T41=table(41);tex=set();ground=[];under=[]
+    for m in mats:
+        t=int.from_bytes(T41[m][33:37],'big') if m in T41 else 0;ground.append(t);tex.add(t)
+        n=int.from_bytes(T41[m][37:41],'big') if m in T41 else 0;tex.add(n);under.append([n]+([round(float(x),4) for x in struct.unpack_from('<fff',T41[m][41:49]+T41[m][25:29])] if m in T41 else [0,0,4]))
+    O,L=placed(q);lights(q,out,L);ids=np.unique(O[:,0]).astype(int);models,blob,fine,miss,names=convert(ids,tex)
     open(out+'/models.bin','wb').write(blob);open(out+'/fine.bin','wb').write(fine);Q=O.astype('<f4');Q[:,0]=np.searchsorted(ids,O[:,0].astype(int));Q.tofile(out+'/objects.f32')
     sky=lighting(q);fmt={}
     if sky:

@@ -17,7 +17,8 @@ func load_world(path: String) -> bool:
 ## Hollows below sea level that the sea doesn't reach are dry: bushes and dead trees stand in every one of them, and a cave starts in the deepest.
 var dry := PackedByteArray()
 func _drain() -> void:
-	var sea: float = info.get("sea_level", 100.0); dry.resize(gw * gh); dry.fill(255); var todo := PackedInt32Array()
+	var sea: float = info.get("sea_level", 100.0); dry.resize(gw * gh); dry.fill(0 if info.get("all_wet") else 255); var todo := PackedInt32Array()
+	if info.get("all_wet"): return  # the small places of tools/export_sets.py: their ponds are ponds
 	for i in gw: for k: int in [i, (gh - 1) * gw + i]: if heights[k] < sea: dry[k] = 0; todo.append(k)
 	for j in gh: for k: int in [j * gw, j * gw + gw - 1]: if heights[k] < sea and dry[k]: dry[k] = 0; todo.append(k)
 	while todo:

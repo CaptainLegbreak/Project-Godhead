@@ -19,12 +19,41 @@ func setup(n: Net, h: String, a: String, dir: String) -> void:
 ## ESO keeps its characters in a world of their own, "Pregame": here the field with Ayleid ruins that it shows since June 2025 (tools/export_stage.py).
 ## Where the figure stands and which way the camera looks are measured by eye on players' pictures. Without that place: a picture of the zone.
 const STAND := Vector3(154.6, 0, 488.6); const TURN := 14.0  ## degrees from north
-var room: GameWorld; var heaven: EsoSky; var lamps: Lamps; var spot := Transform3D.IDENTITY
+var room: GameWorld; var heaven: EsoSky; var lamps: Lamps; var grass: Grass; var spot := Transform3D.IDENTITY
+## The places ESO used in other years, rebuilt by hand (tools/export_sets.py): folder, name. ESO itself gives no choice; "Alliance" does what it did until
+## 2020, when the place went by the character's alliance. Since then everybody saw the same: one for each chapter, Coldharbour in spring 2025, today's field.
+const SCENES := [["now", "SI_COLOR_PICKER_CURRENT"], ["alliance", "SI_LEADERBOARDTYPE2"], ["aldmeri", "SI_ALLIANCE1"], ["ebonheart", "SI_ALLIANCE2"], ["daggerfall", "SI_ALLIANCE3"], ["greymoor", "SI_CHAPTER4"],
+	["blackwood", "SI_CHAPTER5"], ["highisle", "SI_CHAPTER6"], ["necrom", "SI_CHAPTER7"], ["goldroad", "SI_CHAPTER8"], ["coldharbour", "Coldharbour"], ["random", "SI_PATHFOLLOWTYPE2"]]
+const OF := {"Aldmeri Dominion": "aldmeri", "Ebonheart Pact": "ebonheart", "Daggerfall Covenant": "daggerfall"}
+var places := {}; var there := "?"; var scene := "now"; var dice := ""; var scenes := []
+func _have(n: String) -> bool: return FileAccess.file_exists(cache + "/stage_" + n + "/world.json")
+## Which place belongs behind a character of this alliance?
+func _wanted(alliance: String) -> String: return "" if scene == "now" else OF.get(alliance, "") if scene == "alliance" else dice if scene == "random" else scene
+var shade := ColorRect.new()
+func _offer(open: bool) -> void:
+	shade.visible = open
+	for q in scenes: q[1].visible = open
+func set_scene(n: String) -> void:
+	scene = n; var all := SCENES.map(func(q): return q[0]).filter(_have); if n == "random" and all: dice = all.pick_random()
+	var c := ConfigFile.new(); c.set_value("front", "scene", n); c.save("user://front.cfg"); _move(_wanted(people[pick].alliance if people and pick >= 0 else ""))
+	for q in scenes: q[1].tint = Color.WHITE if q[0] == scene else Color("c5c29e")
+func _move(n: String) -> void:
+	if backdrop: return
+	if not _have(n): n = ""
+	if n == there: return
+	if places.has(there): remove_child(places[there].all)
+	there = n; var d := cache + "/stage" + ("_" + n if n else "")
+	if places.has(n): var q: Dictionary = places[n]; places.erase(n); places[n] = q; add_child(q.all); RenderingServer.global_shader_parameter_set("eso_around", q.heaven.get_meta("cube")); q.heaven.apply()
+	else:
+		var all := Node3D.new(); add_child(all); var w := GameWorld.new(); all.add_child(w); w.load_world(d); var burn := Fires.new(); all.add_child(burn); burn.setup(d, w.info.models); var h := EsoSky.new(); all.add_child(h); h.setup(d, w.info, "12"); var l := Lamps.new(); all.add_child(l); l.setup(d); var g := Grass.new(); all.add_child(g); g.setup(w)
+		var at := Vector3(w.info.stand[0], 0, w.info.stand[1]) if w.info.has("stand") else STAND; var turned := 0.0 if w.info.has("stand") else TURN
+		places[n] = {"all": all, "room": w, "heaven": h, "lamps": l, "grass": g, "spot": Transform3D(Basis(Vector3.UP, deg_to_rad(-turned)), Vector3(at.x, w.height_at(at.x, at.z), at.z))}
+	while places.size() > 4: var old: String = places.keys()[0]; places[old].all.queue_free(); places.erase(old)  # the last four stay in memory
+	var q: Dictionary = places[n]; room = q.room; heaven = q.heaven; lamps = q.lamps; grass = q.grass; spot = q.spot; if body: body.position = spot.origin
 func _stage() -> void:
-	cam.fov = 32; add_child(cam); cam.make_current(); var d := cache + "/stage"
-	if FileAccess.file_exists(d + "/world.json"):
-		room = GameWorld.new(); add_child(room); room.load_world(d); var burn := Fires.new(); add_child(burn); burn.setup(d, room.info.models); heaven = EsoSky.new(); add_child(heaven); heaven.setup(d, room.info, "12"); lamps = Lamps.new(); add_child(lamps); lamps.setup(d)
-		spot = Transform3D(Basis(Vector3.UP, deg_to_rad(-TURN)), Vector3(STAND.x, room.height_at(STAND.x, STAND.z), STAND.z)); return
+	cam.fov = 32; add_child(cam); cam.make_current(); var set := ConfigFile.new(); if set.load("user://front.cfg") == OK: scene = set.get_value("front", "scene", "now")
+	if scene == "random": var all := SCENES.map(func(q): return q[0]).filter(_have); if all: dice = all.pick_random()
+	if FileAccess.file_exists(cache + "/stage/world.json"): _move("" if scene == "alliance" else _wanted("")); return
 	var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color("07080a"); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("8792a8"); e.ambient_light_energy = 0.55; e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new(); we.environment = e; add_child(we); EsoSky.globals()
 	for q in [["eso_stage", 1.0], ["eso_sky", Vector3(0.6, 0.72, 0.95)], ["eso_ground", Vector3(0.45, 0.42, 0.4)], ["eso_around", EsoSky.plain_cube], ["eso_body", Vector4.ZERO]]: RenderingServer.global_shader_parameter_set(q[0], q[1])
@@ -52,6 +81,7 @@ func go(to: String) -> void:
 	near = 0.0; turn = 0.0; edit.visible = to == "create"; if body: body.visible = to != "title"
 	if backdrop: backdrop.visible = to != "title"
 	note.words = ""; chooser.visible = false
+	_offer(false)
 	if to == "select": _refresh()
 	if to == "create": edit.text = ""; _roll(true); _tab("Race"); edit.grab_focus()
 func _note() -> void: note = EsoUi.add(root, root, "Note", "Label", {"font": "ZoFontWinH3", "color": "ff8060", "horizontalAlignment": "CENTER", "tier": "HIGH"}, 900, 0, [{"point": "BOTTOM", "offsetX": -50, "offsetY": -110}])
@@ -75,9 +105,15 @@ func _select() -> void:
 	_viewport(s.child("CharacterViewport")); s.child("ScrollList").mouse_filter = Control.MOUSE_FILTER_STOP; s.child("ScrollList").gui_input.connect(_scroll)
 	s.child("Login").clicked.connect(_enter); s.child("Create").clicked.connect(func(): if people != null and people.size() < MOST: go("create")); s.child("Delete").clicked.connect(_sure)
 	var menu := []  # as in ZO_GameMenu_CharacterSelect; "Add-Ons" and "Play Cinematic" have nothing behind them here
-	for q in [["SI_GAME_MENU_CHARACTERS", "", func(): pass], ["SI_GAME_MENU_BACK", "title", func(): go("title")], ["SI_GAME_MENU_QUIT", "quit", func(): get_tree().quit()]]:
+	for q in [["SI_GAME_MENU_CHARACTERS", "", func(): pass], ["SI_STATS_BACKGROUND", "scenes", func(): _offer(not shade.visible)], ["SI_GAME_MENU_BACK", "title", func(): go("title")], ["SI_GAME_MENU_QUIT", "quit", func(): get_tree().quit()]]:
 		var e := EsoUi.label(root, "SelectMenu%d" % menu.size(), "ZoFontHeader4", "ffffff" if q[1] == "" else "c5c29e", 0, "LEFT", [{"point": "TOPLEFT", "offsetX": 35, "offsetY": 360 + 38 * menu.size()}], EsoUi.text(q[0]).to_upper()); menu.append(e)
 		if q[1]: EsoUi.click(e, q[2]); e.mouse_entered.connect(func(): e.tint = Color.WHITE); e.mouse_exited.connect(func(): e.tint = Color("c5c29e"))
+	for q in SCENES:
+		if q[0] not in ["now", "alliance", "random"] and not _have(q[0]) or q[0] in ["alliance", "random"] and not _have("aldmeri"): continue
+		var e := EsoUi.label(root, "Scene_" + q[0], "ZoFontWinH3", "ffffff" if q[0] == scene else "c5c29e", 0, "LEFT", [{"point": "TOPLEFT", "offsetX": 50, "offsetY": 530 + 33 * scenes.size()}], EsoUi.text(q[1]) if q[1].begins_with("SI_") else q[1])
+		EsoUi.click(e, set_scene.bind(q[0])); e.mouse_entered.connect(func(): e.tint = Color.WHITE); e.mouse_exited.connect(func(): e.tint = Color.WHITE if scene == q[0] else Color("c5c29e")); e.visible = false; scenes.append([q[0], e])
+	shade.color = Color(0, 0, 0, 0.62); shade.position = Vector2(30, 518); shade.size = Vector2(250, 33 * scenes.size() + 24); shade.mouse_filter = Control.MOUSE_FILTER_IGNORE; shade.visible = false; root.add_child(shade); root.move_child(shade, 0)
+	if scenes.size() < 2: menu[1].words = ""
 	pages.select = [bg, s] + menu
 ## Esc, in its key frame, bottom left.
 func _back(n: String, to: String) -> EsoUi.El:
@@ -116,7 +152,7 @@ func choose(i: int) -> void:
 	for k in rows.size(): rows[k].get_meta("glow").visible = k == i
 	if i < 0: return
 	var c: Dictionary = people[i]; s.child("SelectedName").words = c.name; s.child("SelectedRace").words = _race(c.race).name; s.child("SelectedClassLevel").words = EsoUi.text("SI_CHARACTER_SELECT_LEVEL_CLASS", [c.level, c.cls]); s.child("SelectedLocation").words = _place(c)
-	_show(c.race, c.sex, c.look, c.gear, c.get("face", "")); _scene(str(int(c.world)) if c.world else "139"); turn = 0.0
+	_show(c.race, c.sex, c.look, c.gear, c.get("face", "")); _scene(str(int(c.world)) if c.world else "139"); _move(_wanted(c.alliance)); turn = 0.0
 func _race(k: String) -> Dictionary:
 	for r in data.races: if r.key == k: return r
 	return {"name": k, "text": "", "home": 0}
@@ -187,7 +223,7 @@ func _draft() -> void:
 	if _free():
 		var who := Looks.kin(draft.race, draft.sex); if not faces.has(who): faces[who] = Looks.random(who)
 		draft.face = Looks.pack(faces[who]); if tab in ["Body", "Face"]: chooser.show_page(tab, who, faces[who])
-	root.dirty = true; _show(draft.race, draft.sex, draft.look, [0, 0, 0, 0, 0, 0, 0, 0, 0], draft.get("face", "")); body.visible = page == "create"; _scene("139")
+	root.dirty = true; _show(draft.race, draft.sex, draft.look, [0, 0, 0, 0, 0, 0, 0, 0, 0], draft.get("face", "")); body.visible = page == "create"; _scene("139"); _move(_wanted(draft.alliance))
 var tab := "Race"
 func _tab(t: String) -> void:
 	tab = t; chooser.visible = _free() and t in ["Body", "Face"]; if chooser.visible: _draft()
@@ -224,7 +260,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 func _process(dt: float) -> void:
 	turn += spin * dt; zoom = lerpf(zoom, near, minf(1, dt * 7)); if body: body.rotation.y = spot.basis.get_euler().y + turn
 	if fresh: fresh = false; _draft()
-	if lamps: lamps.follow(spot.origin, heaven.hours, dt, heaven.toward)
+	if lamps: lamps.follow(spot.origin, heaven.hours, dt, heaven.toward); grass.follow(spot.origin)
 	var tall: float = body.get_meta("tall", 1.8) if body else 1.8; var far := lerpf(4.6, 1.35, zoom); var y := lerpf(tall * 0.52, tall - 0.12, zoom); cam.position = spot * Vector3(0, y, far); cam.look_at(spot * Vector3(0, y, 0))
 	cam.h_offset = far * tan(deg_to_rad(16)) * 2 / 1080 * (51 + 215)  # the figure stands over the Play button, 215 left of the middle between the menus, in all pictures of the game
 	if page == "title":

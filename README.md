@@ -24,6 +24,10 @@ alliance pictures and texts, loading screens, and writes `cache/looks.json`; `to
 the corner text, `--uishot=PREFIX` saves pictures of the display.
 The place behind them: `export_world.py 138 CACHE/138`, `export_fires.py CACHE 138`, `export_stage.py CACHE/138 CACHE/stage`. World 138, "Pregame", holds the field
 with Ayleid ruins that ESO shows everybody since update 46; the scenes by alliance (to 2020) and by chapter (to 2025) are no longer in an installation.
+Nine of those earlier scenes can be chosen under "Background" on the select screen, and "Alliance" follows the character as ESO did until 2020.
+`index_models.py NAMES.pkl` (again until it says 0 to do; it makes `/tmp/g` its home without a name), then `export_sets.py CACHE NAMES.pkl`, about 930 MB. They are
+rebuilt by hand: ESO's models, ground, grass and skies, in our arrangement after players' pictures; Gold Road after descriptions only. Haze and sky
+colours are measured by eye.
 The Body and Face pages (`scripts/chooser.gd`): `tools/export_looks.py` reads each race's lists (hair, adornments, markings, brows, colours, ages), heads and
 sliders from the data tables, 690 things and about 140 MB; `scripts/looks.gd` puts a body together from them as it is asked for, and packs a whole
 appearance into some 60 letters that the server keeps and sends to other players. Names, order and corners of the triangles follow the game's layouts
